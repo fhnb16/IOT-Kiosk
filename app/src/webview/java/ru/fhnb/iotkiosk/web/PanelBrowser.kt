@@ -341,7 +341,8 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private fun browserFallbackScript(browser: WebView, url: String) {
         val origin = JSONObject.quote(state.origin(url) ?: return)
         browser.evaluateJavascript(
-            "if(self===top && location.origin===$origin && typeof IotKioskDom!=='undefined'){\n$script\n}",
+            "if(self===top && location.origin===$origin && typeof IotKioskDom!=='undefined'){" +
+                "\n$script\n}",
             null
         )
     }

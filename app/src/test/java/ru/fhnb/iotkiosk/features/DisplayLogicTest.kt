@@ -3,7 +3,9 @@ package ru.fhnb.iotkiosk.features
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZonedDateTime
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DisplayLogicTest {

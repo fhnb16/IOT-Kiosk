@@ -26,7 +26,7 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
 
-/** Two optional application-overlay windows. No window/content inspection or foreground-package polling. */
+/** Optional edge windows for user-triggered navigation outside IOT Kiosk. */
 internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     private var context: Context? = null
     private val foreground = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
@@ -94,7 +94,8 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
                 val display = c.getSystemService(DisplayManager::class.java)
                     ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
                 c.createDisplayContext(display).createWindowContext(
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    null
                 )
             } else {
                 c
@@ -138,7 +139,11 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
         }
         target.setOnClickListener {
             dispatch(
-                if (back) AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME
+                if (back) {
+                    AccessibilityService.GLOBAL_ACTION_BACK
+                } else {
+                    AccessibilityService.GLOBAL_ACTION_HOME
+                }
             )
         }
         var x = 0f
@@ -197,7 +202,8 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
 
     private fun remove() {
         for (view in windows) {
-            runCatching { view.context.getSystemService(WindowManager::class.java)?.removeViewImmediate(view) }
+            val manager = view.context.getSystemService(WindowManager::class.java)
+            runCatching { manager?.removeViewImmediate(view) }
         }
         windows.clear()
     }

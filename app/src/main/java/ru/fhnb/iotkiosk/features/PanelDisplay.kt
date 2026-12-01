@@ -64,7 +64,8 @@ class PanelDisplay(
     private val scheduleKeys =
         setOf(
             "night", "start", "end", "days", "idle", "wakeSeconds", "idleBlack", "brightnessPlan",
-            "dayAt", "dayPct", "eveningAt", "eveningPct", "nightLightAt", "nightLightPct", "shiftContent"
+            "dayAt", "dayPct", "eveningAt", "eveningPct",
+            "nightLightAt", "nightLightPct", "shiftContent"
         )
     private val clockChange = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = schedule()

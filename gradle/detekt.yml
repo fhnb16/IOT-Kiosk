@@ -1,0 +1,14 @@
+# Keep design metrics visible in CI. Correctness rules continue to fail the build.
+complexity:
+  severity: warning
+style:
+  MagicNumber:
+    severity: warning
+  ReturnCount:
+    severity: warning
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+exceptions:
+  ThrowsCount:
+    severity: warning

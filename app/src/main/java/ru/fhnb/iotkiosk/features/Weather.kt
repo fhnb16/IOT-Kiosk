@@ -244,7 +244,8 @@ internal object Weather {
                 .getJSONObject("main").getDouble("temp")
 
             WeatherSource.YANDEX -> {
-                val query = "{ weatherByPoint(request: { lat: $lat, lon: $lon }) { now { temperature } } }"
+                val point = "request: { lat: $lat, lon: $lon }"
+                val query = "{ weatherByPoint($point) { now { temperature } } }"
                 JSONObject(
                     request(
                         URL("https://api.weather.yandex.ru/graphql/query"),

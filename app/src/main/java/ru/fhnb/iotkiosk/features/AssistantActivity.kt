@@ -32,7 +32,11 @@ class AssistantActivity : Activity() {
         val mode = panelPrefs.getString("assistMode", "modal")
         val modal = mode == "modal"
         setTheme(
-            if (modal) android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_NoActionBar
+            if (modal) {
+                android.R.style.Theme_Material_Dialog_NoActionBar
+            } else {
+                android.R.style.Theme_Material_NoActionBar
+            }
         )
         super.onCreate(savedInstanceState)
         if (restrictedPanel) {

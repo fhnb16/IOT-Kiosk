@@ -234,6 +234,16 @@ internal class BrowserState(
         val loginHosts = setOf("auth", "accounts", "login", "passport", "sso")
         val loginPaths =
             loginHosts +
-                setOf("oauth", "oauth2", "signin", "sign-in", "otp", "mfa", "password", "authorize", "challenge")
+                setOf(
+                    "oauth",
+                    "oauth2",
+                    "signin",
+                    "sign-in",
+                    "otp",
+                    "mfa",
+                    "password",
+                    "authorize",
+                    "challenge"
+                )
     }
 }

@@ -260,8 +260,8 @@ class LauncherActivity : ComponentActivity() {
         }
     }
     internal fun show(target: Page) {
-        if (mode == "KIOSK" && target != Page.WEB ||
-            mode == "SAFEMODE" && target != Page.SAFE
+        if ((mode == "KIOSK" && target != Page.WEB) ||
+            (mode == "SAFEMODE" && target != Page.SAFE)
         ) {
             return
         }
@@ -276,7 +276,13 @@ class LauncherActivity : ComponentActivity() {
         val old = options
         prefs.edit().putString("config", new.json().toString()).apply()
         options = new
-        applyWindow()
+        // A remote locale/rotation change must not destroy the socket before its response.
+        // Compose reads options immediately. Apply window recreation after the LAN session ends.
+        if (lan == null) {
+            applyWindow()
+        } else if (!cover && old.brightness != new.brightness) {
+            window.attributes = window.attributes.apply { screenBrightness = new.brightness / 100f }
+        }
         engine?.apply {
             if (old.shortcuts != new.shortcuts || old.url != new.url) {
                 setAllowedOrigins((new.shortcuts + new.url).map(::origin).toSet())
@@ -292,7 +298,7 @@ class LauncherActivity : ComponentActivity() {
                 reload()
             }
         }
-        if (old.locale != new.locale) recreate()
+        if (old.locale != new.locale && lan == null) recreate()
     }
 
     internal fun profile(): JSONObject =
@@ -448,12 +454,17 @@ class LauncherActivity : ComponentActivity() {
             }
         }
     }
+
+    // User actions can fail in IO, JSON parsing, Android policy or UI integration.
+    @Suppress("TooGenericExceptionCaught")
     internal fun io(work: suspend () -> Unit) {
         if (busy) return
         busy = true
         lifecycleScope.launch {
             try {
                 work()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 if (!isFinishing) {
                     say(e.localizedMessage?.take(160) ?: e.javaClass.simpleName)
@@ -591,9 +602,17 @@ class LauncherActivity : ComponentActivity() {
     }
     internal fun stopLan() {
         handler.removeCallbacks(endLan)
-        lan?.close()
+        val session = lan
+        session?.close()
         lan = null
         lanInfo = ""
+        if (session != null && !isFinishing && !isDestroyed) {
+            if (resources.configuration.locales[0].language != options.locale) {
+                recreate()
+            } else {
+                applyWindow()
+            }
+        }
     }
     internal fun diagnostics(): String {
         val mem = ActivityManager.MemoryInfo()
@@ -603,9 +622,12 @@ class LauncherActivity : ComponentActivity() {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
             0
         )?.activityInfo?.packageName
+        val metrics = resources.displayMetrics
         return listOf(
-            "${Build.MANUFACTURER} · ${Build.MODEL}", "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}", Build.DISPLAY,
-            "${resources.displayMetrics.widthPixels} × ${resources.displayMetrics.heightPixels} px · ${resources.displayMetrics.densityDpi} dpi",
+            "${Build.MANUFACTURER} · ${Build.MODEL}",
+            "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
+            Build.DISPLAY,
+            "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi",
             "RAM · ${mem.totalMem / 1048576} MiB", "ABI · ${Build.SUPPORTED_ABIS.joinToString()}",
             "${BuildConfig.FLAVOR} · ${engine?.engineVersion() ?: "—"}", "HOME · ${home ?: "—"}",
             "Device Owner · ${policy.owner}", "Freeform · ${PanelSplit.available(this)}",

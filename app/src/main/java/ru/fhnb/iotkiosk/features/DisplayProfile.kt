@@ -4,10 +4,13 @@ import android.content.Context
 import java.time.LocalTime
 import org.json.JSONObject
 
-/** Transferable display settings. Provider credentials and SAF grants belong to the local device. */
+/** Transferable settings. Provider credentials and SAF grants are device-local. */
 object DisplayProfile {
     private val flags =
-        setOf("night", "idleBlack", "lightWake", "proximityWake", "shift", "hour24", "pill", "drop", "edges", "dropRight", "shiftContent", "brightnessPlan") +
+        setOf(
+            "night", "idleBlack", "lightWake", "proximityWake", "shift", "hour24",
+            "pill", "drop", "edges", "dropRight", "shiftContent", "brightnessPlan"
+        ) +
             SaverBlock.values().map { it.field("visible") }
     private val ranges =
         mapOf(
@@ -56,7 +59,7 @@ object DisplayProfile {
         }
     }
 
-    /** Validate without writes. The caller can validate the remaining sections before committing. */
+    /** Validate before the caller commits all sections. */
     fun validate(data: JSONObject): Map<String, Any> {
         val config = mutableMapOf<String, Any>()
         for (key in data.keys()) {

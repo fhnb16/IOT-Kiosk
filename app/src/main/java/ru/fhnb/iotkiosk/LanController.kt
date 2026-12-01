@@ -22,7 +22,8 @@ internal enum class LanAction(val wireName: String) {
     }
 }
 
-internal class LanError(val status: String, val code: String) : Exception(code)
+internal class LanError(val status: String, val code: String, cause: Throwable? = null) :
+    Exception(code, cause)
 
 internal class LanController(
     private val read: () -> JSONObject,
@@ -76,9 +77,9 @@ internal class LanController(
         if (!main.post(task)) throw LanError("503 Service Unavailable", "panel_unavailable")
         return try {
             task.get(3, TimeUnit.SECONDS)
-        } catch (_: TimeoutException) {
+        } catch (error: TimeoutException) {
             task.cancel(false)
-            throw LanError("503 Service Unavailable", "panel_busy")
+            throw LanError("503 Service Unavailable", "panel_busy", error)
         } catch (error: ExecutionException) {
             when (val cause = error.cause) {
                 is LanError -> throw cause

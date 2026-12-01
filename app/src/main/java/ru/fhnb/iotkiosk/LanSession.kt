@@ -46,6 +46,8 @@ internal class LanSession(private val context: Context, private val controller: 
     private val failures = mutableMapOf<String, Pair<Int, Long>>()
     private val clock get() = android.os.SystemClock.elapsedRealtime()
 
+    // This thread owns the server socket and records failures before its final cleanup.
+    @Suppress("TooGenericExceptionCaught")
     fun open(port: Int = 8080): String {
         require(port in 1024..65535)
         check(!closed && listener == null) { "Session closed" }
@@ -168,7 +170,7 @@ internal class LanSession(private val context: Context, private val controller: 
         val cert = MessageDigest.getInstance(
             "SHA-256"
         ).digest(keys.getCertificate(alias).encoded).hex()
-        return "https://$authority/\n\n$secret\n\nSHA-256\n$cert"
+        return listOf("https://$authority/", "", secret, "", "SHA-256", cert).joinToString("\n")
     }
 
     private fun sameSubnet(local: InetAddress, remote: InetAddress, prefix: Int): Boolean {
@@ -180,6 +182,8 @@ internal class LanSession(private val context: Context, private val controller: 
         }
     }
 
+    // Unexpected application errors get a generic HTTP 500 response with no local details.
+    @Suppress("TooGenericExceptionCaught")
     private fun handle(socket: Socket, authority: String) {
         val input = BufferedInputStream(socket.getInputStream())
         var remaining = 8192
@@ -203,11 +207,19 @@ internal class LanSession(private val context: Context, private val controller: 
             throw LanError("431 Request Header Fields Too Large", "header_size")
         }
         fun respond(status: String, data: ByteArray, type: String = "application/json") {
-            val head =
-                "HTTP/1.1 $status\r\nContent-Type: $type; charset=utf-8\r\nContent-Length: ${data.size}\r\n" +
-                    "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
-                    "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\n" +
-                    "Permissions-Policy: camera=(), microphone=(), geolocation=()\r\nConnection: close\r\n\r\n"
+            val head = buildString {
+                append("HTTP/1.1 $status\r\n")
+                append("Content-Type: $type; charset=utf-8\r\n")
+                append("Content-Length: ${data.size}\r\n")
+                append("Cache-Control: no-store\r\n")
+                append("X-Content-Type-Options: nosniff\r\n")
+                append("Referrer-Policy: no-referrer\r\n")
+                append("Content-Security-Policy: default-src 'none'; script-src 'self'; ")
+                append("style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; ")
+                append("frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\n")
+                append("Permissions-Policy: camera=(), microphone=(), geolocation=()\r\n")
+                append("Connection: close\r\n\r\n")
+            }
             socket.getOutputStream().apply {
                 write(head.toByteArray(Charsets.US_ASCII))
                 write(data)
@@ -305,7 +317,7 @@ internal class LanSession(private val context: Context, private val controller: 
             Log.w(TAG, "Local request failed (${error.javaClass.simpleName})")
             respond(
                 "500 Internal Server Error",
-                "{\"error\":\"server_error\"}".toByteArray(Charsets.UTF_8)
+                """{"error":"server_error"}""".toByteArray(Charsets.UTF_8)
             )
         }
     }

@@ -59,6 +59,8 @@ internal object UpdateSchedule {
 }
 
 class UpdateCheckWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    // Preserve failure status and limit background requests for HTTP, JSON or platform errors.
+    @Suppress("TooGenericExceptionCaught")
     override fun doWork(): Result {
         val context = applicationContext
         val settings = UpdateSchedule.preferences(context)

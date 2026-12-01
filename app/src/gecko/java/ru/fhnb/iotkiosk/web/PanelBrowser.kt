@@ -301,9 +301,13 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             val allowed = session === this@PanelBrowser.session && state.allowed(permission.uri) &&
                 state.origin(permission.uri) == state.origin(state.currentUrl) &&
                 permission.thirdPartyOrigin.isNullOrEmpty()
-            return GeckoResult.fromValue(
-                if (allowed) PermissionDelegate.ContentPermission.VALUE_ALLOW else PermissionDelegate.ContentPermission.VALUE_DENY
-            )
+            val decision =
+                if (allowed) {
+                    PermissionDelegate.ContentPermission.VALUE_ALLOW
+                } else {
+                    PermissionDelegate.ContentPermission.VALUE_DENY
+                }
+            return GeckoResult.fromValue(decision)
         }
     }
 

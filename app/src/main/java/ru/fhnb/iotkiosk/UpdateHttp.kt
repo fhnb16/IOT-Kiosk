@@ -84,7 +84,11 @@ internal object UpdateHttp {
                             cache.finishWrite(stream)
                         } catch (error: IOException) {
                             cache.failWrite(stream)
-                            // A cache write failure may be retried on the next check.
+                            android.util.Log.w(
+                                "IOTKiosk",
+                                "Update metadata cache write failed",
+                                error
+                            )
                         }
                     } else {
                         cache.delete()

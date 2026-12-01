@@ -48,6 +48,7 @@ internal class DeviceControls(private val a: LauncherActivity) {
         pending = true
         handler.removeCallbacks(rollback)
         handler.postDelayed(rollback, 10_000)
+        var applied = false
         try {
             check(
                 Settings.System.putInt(
@@ -64,9 +65,9 @@ internal class DeviceControls(private val a: LauncherActivity) {
                 )
             )
             a.window.attributes = a.window.attributes.apply { screenBrightness = -1f }
-        } catch (e: Exception) {
-            rollback.run()
-            throw e
+            applied = true
+        } finally {
+            if (!applied) rollback.run()
         }
     }
     fun confirm() {

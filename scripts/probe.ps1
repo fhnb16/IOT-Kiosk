@@ -21,9 +21,27 @@ $checks = [ordered]@{
     assistant='settings get secure assistant'; powerLongPress='settings get secure power_button_long_press'
 }
 $result = [ordered]@{ measuredAt=(Get-Date).ToUniversalTime().ToString('o'); strategy='in-window immersive'; primaryFlavor='webview'; probe=[ordered]@{} }
+if ($Serial -notmatch '^[A-Za-z0-9._:-]+$') { throw 'Invalid ADB serial' }
 foreach ($key in $checks.Keys) {
-    $value = & $Adb -s $Serial shell $checks[$key] 2>&1
-    $result.probe[$key] = [ordered]@{ exitCode=$LASTEXITCODE; output=($value -join "`n").Trim() }
+    # OEM shells and input device queries may stay open even after printing the useful data.
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $Adb
+    $start.Arguments = ('-s {0} shell "{1}"' -f $Serial, $checks[$key])
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $finished = $process.WaitForExit(8000)
+        if (!$finished) { $process.Kill(); $process.WaitForExit() }
+        $result.probe[$key] = [ordered]@{
+            command=$checks[$key]; exitCode=$process.ExitCode; timedOut=(!$finished)
+            output=$stdout.Result.Trim(); error=$stderr.Result.Trim()
+        }
+    } finally { $process.Dispose() }
 }
 if ((& $Adb -s $Serial get-state) -ne 'device') { throw "Transport interrupted. Previous report retained." }
 $result | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $Output

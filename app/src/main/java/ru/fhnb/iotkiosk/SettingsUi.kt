@@ -1,12 +1,33 @@
 package ru.fhnb.iotkiosk
 
 import android.provider.Settings
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -431,13 +452,19 @@ import org.json.JSONObject
                 Text(
                     if (kiosk) {
                         a.t(
-                            "Для выхода нажмите пять раз в левом верхнем углу и введите PIN. Системная блокировка требует Device Owner.",
-                            "To exit, tap the top-left corner five times and enter the PIN. System lock requires Device Owner."
+                            "Для выхода нажмите пять раз в левом верхнем углу и введите PIN. " +
+                                "Системная блокировка требует Device Owner.",
+                            "To exit, tap the top-left corner five times and enter the PIN. " +
+                                "System lock requires Device Owner."
                         )
                     } else {
                         a.t(
-                            "Сеанс HTTPS на 15 минут. Сверьте отпечаток сертификата на компьютере и введите код с панели. Сеанс закроется при сворачивании приложения.",
-                            "HTTPS session for 15 minutes. Compare the certificate fingerprint on your computer and enter the panel code. Leaving the app closes the session."
+                            "Сеанс HTTPS на 15 минут. Сверьте отпечаток сертификата " +
+                                "на компьютере и введите код с панели. " +
+                                "Сеанс закроется при сворачивании приложения.",
+                            "HTTPS session for 15 minutes. Compare the certificate " +
+                                "fingerprint on your computer and enter the panel code. " +
+                                "Leaving the app closes the session."
                         )
                     }
                 )

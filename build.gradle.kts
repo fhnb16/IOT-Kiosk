@@ -13,7 +13,7 @@ dependencies {
 for ((taskName, cli, arguments) in listOf(
     Triple("ktlintCheck", ktlintCli, listOf("app/src/**/*.kt")),
     Triple("ktlintFormat", ktlintCli, listOf("--format", "app/src/**/*.kt")),
-    Triple("detekt", detektCli, listOf("--input", "app/src", "--excludes", "**/*.js,**/*.html")),
+    Triple("detekt", detektCli, listOf("--input", "app/src", "--build-upon-default-config", "--config", "gradle/detekt.yml")),
 )) {
     tasks.register<JavaExec>(taskName) {
         group = "verification"

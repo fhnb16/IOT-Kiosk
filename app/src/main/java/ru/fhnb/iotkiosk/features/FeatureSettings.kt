@@ -9,12 +9,38 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -155,7 +181,11 @@ internal class FeatureSettings(
             label = {
                 Text(label)
             },
-            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (secret) {
+                PasswordVisualTransformation()
+            } else {
+                VisualTransformation.None
+            },
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
                     secret -> KeyboardType.Password
@@ -598,8 +628,8 @@ internal class FeatureSettings(
         Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
         Text(
             tr(
-                "Удержание капли или полоски открывает ассистента. Два касания полоски гасят экран.",
-                "Hold the pill or droplet to open the assistant. Double-tap the pill for a black screen."
+                "Удерживайте каплю для ассистента. Дважды коснитесь полоски для чёрного экрана.",
+                "Hold the droplet for the assistant. Double-tap the pill for a black screen."
             )
         )
         OutlinedButton(onClick = {
@@ -669,8 +699,8 @@ internal class FeatureSettings(
         )
         Text(
             tr(
-                "Левая зона возвращает назад. Нижняя ведёт домой, а медленный свайп открывает недавние приложения.",
-                "The left edge goes back. Tap the bottom edge for Home or swipe up slowly for Recents."
+                "Левая зона — назад. Нижняя — домой. Медленный свайп — недавние приложения.",
+                "Left edge for Back. Tap the bottom for Home or swipe up slowly for Recents."
             )
         )
         OutlinedButton(onClick = {
