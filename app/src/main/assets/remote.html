@@ -1,0 +1,151 @@
+﻿<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOT Kiosk</title>
+<style>
+:root{color-scheme:dark;--base:#171918;--surface:#202321;--raised:#292d2a;--line:#3a403c;--text:#eef2ee;--secondary:#b8c2bb;--muted:#9ba8a0;--accent:#a7e6cb;--ink:#172b22;--error:#ffb5a7;font:16px/1.5 system-ui,sans-serif}
+html[data-theme=light]{color-scheme:light;--base:#ebeeeb;--surface:#f7f9f7;--raised:#e5ebe6;--line:#c8d1ca;--text:#222924;--secondary:#415147;--muted:#516257;--accent:#24694e;--ink:#fff;--error:#8b2f24}
+@media(prefers-color-scheme:light){html[data-theme=system]{color-scheme:light;--base:#ebeeeb;--surface:#f7f9f7;--raised:#e5ebe6;--line:#c8d1ca;--text:#222924;--secondary:#415147;--muted:#516257;--accent:#24694e;--ink:#fff;--error:#8b2f24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--text)}
+[hidden]{display:none!important}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit}
+button,input,select,textarea{border:1px solid var(--line);border-radius:8px;color:var(--text)}
+button{cursor:pointer;background:var(--surface);min-height:40px;padding:8px 12px}
+button:hover{background:var(--raised)}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:600}
+.primary:not(:disabled):hover{background:var(--accent);filter:brightness(.94)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input:not([type=checkbox]),select,textarea{background:var(--base);width:100%;min-height:40px;padding:8px 12px}
+input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
+textarea{resize:vertical}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.16;font-weight:550;letter-spacing:-.035em}
+h2{font-size:22px;font-weight:550}
+h3{font-size:16px;font-weight:550}
+small,.hint{color:var(--muted);font-size:14px}
+header{height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:var(--surface)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:600}
+.brand-icon{width:24px;height:24px;border:1px solid var(--secondary);border-radius:6px;display:grid;place-items:center}
+.brand-icon::before{content:"";width:12px;height:12px;border:1px solid var(--accent);border-radius:3px}
+.status{color:var(--secondary);display:flex;align-items:center;gap:8px;font-size:14px}
+.status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.status.online::before{background:var(--accent)}
+#connect{max-width:520px;margin:12vh auto 0;padding:24px}
+#connect p{margin:12px 0 24px;color:var(--secondary)}
+#connect button{margin-top:16px}
+#console{max-width:1440px;margin:auto;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 64px)}
+nav{border-right:1px solid var(--line);padding:24px 12px}
+nav a{display:block;padding:8px 12px;border-radius:8px;color:var(--secondary)}
+nav a:hover,nav a.active{background:var(--surface);color:var(--text)}
+nav a.active{box-shadow:inset 2px 0 var(--accent)}
+main{padding:32px;min-width:0}
+.identity{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:32px}
+.identity p{margin-top:8px;color:var(--secondary);overflow-wrap:anywhere}
+.panel-outline{width:68px;height:68px;flex:none;border:1px solid var(--line);border-radius:14px;padding:8px;display:grid;place-items:center;background:var(--surface)}
+.panel-outline span{width:100%;height:100%;border:1px solid var(--accent);border-radius:8px;display:grid;place-items:center;color:var(--accent);font:500 14px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+section{margin-bottom:24px;scroll-margin-top:16px}
+.box{padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.box h2{margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.field{display:grid;gap:4px;align-content:start;color:var(--secondary);font-size:14px}
+.field.wide{grid-column:1/-1}
+.field.check{display:flex;align-items:center;min-height:32px;gap:8px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.group{margin-top:20px}
+summary{cursor:pointer;color:var(--secondary);margin-bottom:12px}
+.list{display:grid;gap:8px;margin-bottom:12px}
+.list details{padding:12px;background:var(--base);border:1px solid var(--line);border-radius:8px}
+.list summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list details:not([open]) summary{margin:0}
+.list .actions{margin-top:12px}
+.empty{color:var(--muted);font-size:14px}
+.feedback{position:sticky;bottom:0;padding:12px 0;background:var(--base);border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;align-items:center}
+.feedback output{font-size:14px;color:var(--secondary)}
+.feedback output[data-error=true],#connectMessage[data-error=true]{color:var(--error)}
+@media(max-width:740px){
+ header{padding:0 16px}
+ #console{display:block}
+ nav{display:flex;overflow:auto;white-space:nowrap;border-right:0;border-bottom:1px solid var(--line);padding:8px;gap:4px}
+ nav a.active{box-shadow:inset 0 -2px var(--accent)}
+ main{padding:20px 16px}
+ .grid{grid-template-columns:1fr}
+ .identity{margin-bottom:20px}
+ .panel-outline{width:56px;height:56px}
+ .feedback{align-items:flex-start;flex-direction:column;gap:8px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="brand-icon" aria-hidden="true"></span>IOT Kiosk</div>
+  <span id="connection" class="status"></span>
+</header>
+<section id="connect">
+  <h1 data-i18n="control"></h1>
+  <p data-i18n="connectHelp"></p>
+  <label class="field"><span data-i18n="code"></span><input id="token" type="password" maxlength="64" autocomplete="off" spellcheck="false"></label>
+  <button class="primary" id="load" data-i18n="connect"></button>
+  <p role="status" id="connectMessage"></p>
+</section>
+<div id="console" hidden>
+  <nav id="navigation" aria-label="Profile">
+    <a href="#kiosk" class="active" data-i18n="kiosk"></a>
+    <a href="#screen" data-i18n="screen"></a>
+    <a href="#rules" data-i18n="rules"></a>
+    <a href="#settings" data-i18n="profile"></a>
+  </nav>
+  <main>
+    <div class="identity">
+      <div><h1 data-i18n="profile"></h1><p id="activeUrl"></p></div>
+      <div class="panel-outline" aria-hidden="true"><span>LAN</span></div>
+    </div>
+    <section class="box" id="kiosk">
+      <h2 data-i18n="kiosk"></h2>
+      <div id="kioskFields" class="grid"></div>
+      <div class="actions group">
+        <button data-command="reload" data-i18n="reload"></button>
+        <button data-command="saver" data-i18n="saver"></button>
+        <button data-command="wake" data-i18n="wake"></button>
+      </div>
+    </section>
+    <section class="box" id="screen">
+      <h2 data-i18n="screen"></h2>
+      <div id="screenFields" class="grid"></div>
+      <details class="group"><summary data-i18n="schedule"></summary><div id="scheduleFields" class="grid"></div></details>
+      <details class="group"><summary data-i18n="layout"></summary><div id="layoutFields"></div></details>
+    </section>
+    <section class="box" id="rules">
+      <h2 data-i18n="rules"></h2>
+      <div id="rulesFields" class="grid"></div>
+      <div class="group"><div id="ruleList" class="list"></div><button id="ruleAdd" data-i18n="addRule"></button></div>
+      <div class="group"><h3 data-i18n="bindings"></h3><div id="bindingList" class="list"></div><button id="bindingAdd" data-i18n="addBinding"></button></div>
+    </section>
+    <section class="box" id="settings">
+      <h2 data-i18n="profile"></h2>
+      <div id="settingsFields" class="grid"></div>
+      <details class="group"><summary data-i18n="assistant"></summary><div id="assistantFields" class="grid"></div></details>
+      <details class="group"><summary data-i18n="weather"></summary><div id="weatherFields" class="grid"></div></details>
+      <div class="actions group">
+        <button id="download" data-i18n="export"></button>
+        <button id="import" data-i18n="import"></button>
+        <input id="upload" type="file" accept=".json,application/json" hidden>
+        <button id="disconnect" data-i18n="disconnect"></button>
+      </div>
+    </section>
+    <div class="feedback">
+      <output id="message" role="status" aria-live="polite"></output>
+      <div class="actions">
+        <button id="refresh" data-i18n="refresh"></button>
+        <button class="primary" id="save" data-i18n="save"></button>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="/remote.js"></script>
+</body>
+</html>

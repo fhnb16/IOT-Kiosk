@@ -1,0 +1,785 @@
+package ru.fhnb.iotkiosk.features
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentDialog
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.time.DayOfWeek
+import java.time.LocalTime
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import ru.fhnb.iotkiosk.PanelTheme
+
+internal class FeatureSettings(
+    private val a: Activity,
+    private val photos: PhotoSelection,
+    private val tiles: () -> List<DisplayTile>,
+    private val onChange: () -> Unit,
+    private val onClosed: () -> Unit
+) {
+    private var dialog: ComponentDialog? = null
+    private val p = a.panelPrefs
+    private fun tr(ru: String, en: String) = a.words(ru, en)
+
+    fun close() {
+        dialog?.dismiss()
+    }
+    fun show() {
+        if (dialog?.isShowing == true) return
+        val window = ComponentDialog(a, android.R.style.Theme_Material_Dialog_NoActionBar)
+        dialog = window
+        val surface = ComposeView(window.context)
+        window.setContentView(surface)
+        window.setOnDismissListener {
+            dialog = null
+            onClosed()
+        }
+        surface.setContent {
+            val parent = ru.fhnb.iotkiosk.Options.read(a.getSharedPreferences("panel", 0))
+            PanelTheme(parent.theme) {
+                var tab by remember { mutableIntStateOf(0) }
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).imePadding()) {
+                        Row(
+                            Modifier.heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                tr("Настройки панели", "Panel settings"),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            TextButton(onClick = ::close) { Text(tr("Готово", "Done")) }
+                        }
+                        val names =
+                            listOf(
+                                tr("Экран", "Screen"),
+                                tr("Заставка", "Saver"),
+                                tr("Погода", "Weather"),
+                                tr("Жесты", "Gestures"),
+                                tr("Ассистент", "Assistant")
+                            )
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            names.forEachIndexed { index, name ->
+                                FilterChip(
+                                    tab == index,
+                                    modifier = Modifier.heightIn(
+                                        min = 48.dp
+                                    ),
+                                    onClick = {
+                                        tab =
+                                            index
+                                    },
+                                    label = { Text(name) }
+                                )
+                            }
+                        }
+                        key(tab) {
+                            Column(
+                                Modifier.verticalScroll(
+                                    rememberScrollState()
+                                ).fillMaxWidth().padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                when (tab) {
+                                    0 -> Screen()
+                                    1 -> Saver()
+                                    2 -> WeatherOptions()
+                                    3 -> Gestures()
+                                    else -> Assistant()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        window.show()
+        window.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        window.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
+    @Composable private fun Flag(key: String, title: String, default: Boolean) {
+        var checked by remember { mutableStateOf(p.getBoolean(key, default)) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f))
+            Switch(checked, onCheckedChange = {
+                checked = it
+                p.edit().putBoolean(key, it).apply()
+                onChange()
+            })
+        }
+    }
+
+    @Composable private fun Field(
+        label: String,
+        value: String,
+        onChange: (String) -> Unit,
+        number: Boolean = false,
+        secret: Boolean = false
+    ) {
+        OutlinedTextField(
+            value,
+            onValueChange = {
+                onChange(it.take(2048))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = {
+                Text(label)
+            },
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = when {
+                    secret -> KeyboardType.Password
+                    number -> KeyboardType.Number
+                    else -> KeyboardType.Text
+                }
+            )
+        )
+    }
+
+    @Composable private fun Save(action: () -> Unit) =
+        Button(modifier = Modifier.defaultMinSize(minHeight = 48.dp), onClick = action) {
+            Text(tr("Сохранить", "Save"))
+        }
+    private fun saved() {
+        onChange()
+        a.notice("Сохранено", "Saved")
+    }
+    private fun invalid() = a.notice("Проверьте значения полей", "Check the values in the form")
+
+    @Composable private fun Screen() {
+        var idle by remember { mutableStateOf(p.getInt("idle", 5).toString()) }
+        var wake by remember { mutableStateOf(p.getInt("wakeSeconds", 30).toString()) }
+        var start by remember { mutableStateOf(p.getString("start", "02:00").orEmpty()) }
+        var end by remember { mutableStateOf(p.getString("end", "07:00").orEmpty()) }
+        var days by remember { mutableIntStateOf(p.getInt("days", 127)) }
+        var lux by remember { mutableStateOf(p.getInt("lightLux", 50).toString()) }
+        val sensors = remember { a.getSystemService(SensorManager::class.java) }
+        Field(tr("Бездействие, мин • 0–240 (0 = выкл.)", "Idle minutes • 0–240 (0 = off)"), idle, {
+            idle =
+                it
+        }, number = true)
+        Flag("idleBlack", tr("Чёрный экран при бездействии", "Black screen when idle"), false)
+        Flag("night", tr("Чёрный экран по расписанию", "Scheduled black screen"), false)
+        Field(tr("Начало, ЧЧ:ММ", "Start, HH:MM"), start, { start = it })
+        Field(tr("Конец, ЧЧ:ММ", "End, HH:MM"), end, { end = it })
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            DayOfWeek.values().forEachIndexed { i, d ->
+                val bit = 1 shl i
+                FilterChip(
+                    days and bit != 0,
+                    onClick = { days = days xor bit },
+                    label = {
+                        Text(
+                            d.getDisplayName(
+                                TextStyle.SHORT,
+                                Locale.forLanguageTag(a.panelLanguage())
+                            )
+                        )
+                    }
+                )
+            }
+        }
+        Field(tr("Пробуждение, с • 5–600", "Wake duration, s • 5–600"), wake, {
+            wake = it
+        }, number = true)
+        val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null
+        if (light) {
+            Flag(
+                "lightWake",
+                tr("Разбудить при повышении освещения", "Wake when the light rises"),
+                false
+            )
+            Field(tr("Порог, лк • 2–10000", "Threshold, lx • 2–10000"), lux, {
+                lux = it
+            }, number = true)
+        } else {
+            Text(
+                tr(
+                    "Датчик освещения отсутствует. Для пробуждения коснитесь экрана.",
+                    "No ambient light sensor. Touch the screen to wake."
+                )
+            )
+        }
+        if (sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null) {
+            Flag("proximityWake", tr("Разбудить при приближении", "Wake on proximity"), false)
+        }
+        Save {
+            val from = runCatching { LocalTime.parse(start) }.getOrNull()
+            val to = runCatching { LocalTime.parse(end) }.getOrNull()
+            val minutes = idle.toIntOrNull()
+            val seconds = wake.toIntOrNull()
+            val threshold = lux.toIntOrNull()
+            if (from == null || to == null || from == to || minutes == null || minutes !in 0..240 ||
+                seconds == null || seconds !in 5..600 || threshold == null ||
+                threshold !in 2..10000
+            ) {
+                invalid()
+            } else {
+                p.edit().putString(
+                    "start",
+                    from.toString()
+                ).putString("end", to.toString()).putInt("days", days)
+                    .putInt(
+                        "idle",
+                        minutes
+                    ).putInt("wakeSeconds", seconds).putInt("lightLux", threshold).apply()
+                saved()
+            }
+        }
+        Flag(
+            "shiftContent",
+            tr("Сдвиг панели на 2 пикселя раз в минуту", "Shift panel by 2 pixels each minute"),
+            false
+        )
+        Brightness()
+    }
+
+    @Composable private fun Brightness() {
+        var expanded by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = {
+            expanded = !expanded
+        }) { Text(tr("Расписание яркости", "Brightness schedule")) }
+        if (!expanded) return
+        Flag("brightnessPlan", tr("Яркость по времени суток", "Use scheduled brightness"), false)
+        val points = remember { BrightnessPlan.defaults }
+        val times = remember {
+            mutableStateListOf(
+                *points.map { (id, point) ->
+                    p.getString(id + "At", point.time.toString()).orEmpty()
+                }.toTypedArray()
+            )
+        }
+        val values = remember {
+            mutableStateListOf(
+                *points.map { (id, point) ->
+                    p.getInt(id + "Pct", point.percent).toString()
+                }.toTypedArray()
+            )
+        }
+        val titles = listOf(tr("День", "Day"), tr("Вечер", "Evening"), tr("Ночь", "Night"))
+        points.forEachIndexed { index, _ ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Field(
+                        titles[index] + " • " + tr("ЧЧ:ММ", "HH:MM"),
+                        times[index],
+                        { times[index] = it }
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Field(
+                        tr("Яркость, %", "Brightness, %"),
+                        values[index],
+                        { values[index] = it },
+                        number = true
+                    )
+                }
+            }
+        }
+        OutlinedButton(onClick = {
+            val config = runCatching {
+                points.indices.map {
+                    BrightnessPoint(LocalTime.parse(times[it]), values[it].toInt())
+                }
+                    .also { BrightnessPlan(it) }
+            }.getOrNull()
+            if (config == null) {
+                invalid()
+            } else {
+                val changes = p.edit()
+                config.forEachIndexed { index, point ->
+                    val id = points[index].first
+                    changes.putString(
+                        id + "At",
+                        point.time.toString()
+                    ).putInt(id + "Pct", point.percent)
+                }
+                changes.apply()
+                saved()
+            }
+        }) { Text(tr("Применить расписание", "Apply schedule")) }
+    }
+
+    @Composable private fun Saver() {
+        var caption by remember { mutableStateOf(p.getString("caption", "").orEmpty()) }
+        var interval by remember { mutableStateOf(p.getInt("slideSec", 30).toString()) }
+        var editing by remember { mutableStateOf(false) }
+        var block by remember { mutableStateOf(SaverBlock.CLOCK) }
+        var previewVersion by remember { mutableIntStateOf(0) }
+        Flag("hour24", tr("24-часовые часы", "24-hour clock"), true)
+        Flag(
+            "shift",
+            tr("Сдвиг текста на 2 пикселя раз в минуту", "Shift text by 2 pixels each minute"),
+            true
+        )
+        Field(tr("Подпись", "Caption"), caption, { caption = it.take(100) })
+        Field(tr("Смена фото, с • 10–3600", "Photo interval, s • 10–3600"), interval, {
+            interval = it
+        }, number = true)
+        Save {
+            val sec = interval.toIntOrNull()
+            if (sec == null || sec !in 10..3600) {
+                invalid()
+            } else {
+                p.edit().putString("caption", caption).putInt("slideSec", sec).apply()
+                previewVersion++
+                saved()
+            }
+        }
+        OutlinedButton(onClick = {
+            photos.pick()
+        }) { Text(tr("Выбрать до 20 фото", "Choose up to 20 photos")) }
+        TextButton(onClick = {
+            photos.clear()
+            a.notice("Обои сброшены", "Wallpaper cleared")
+        }) { Text(tr("Убрать фото", "Clear photos")) }
+        OutlinedButton(onClick = {
+            editing = !editing
+        }) { Text(tr("Редактор раскладки", "Layout editor")) }
+        if (editing) {
+            Text(tr("Перетащите блок в окне предпросмотра", "Drag a block in the preview"))
+            key(previewVersion) {
+                AndroidView(factory = {
+                    SaverView(a, tiles, {}, editing = true)
+                }, modifier = Modifier.fillMaxWidth().height(272.dp))
+            }
+            Text(
+                tr("Готовая раскладка", "Layout preset"),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                for ((key, name) in listOf(
+                    "clock" to tr("Часы", "Clock"),
+                    "weather" to tr("Часы и погода", "Clock and weather"),
+                    "rooms" to tr("Комнаты", "Rooms")
+                )) {
+                    TextButton(onClick = {
+                        SaverBlock.preset(p, key)
+                        previewVersion++
+                    }) { Text(name) }
+                }
+            }
+            Text(
+                tr("Оформление блока", "Block appearance"),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (choice in SaverBlock.values()) {
+                    FilterChip(block == choice, onClick = {
+                        block = choice
+                    }, label = { Text(tr(choice.labelRu, choice.labelEn)) })
+                }
+            }
+            key(block, previewVersion) { BlockOptions(block) { previewVersion++ } }
+        }
+    }
+
+    @Composable private fun BlockOptions(block: SaverBlock, refresh: () -> Unit) {
+        val style = remember { block.style(p) }
+        var visible by remember { mutableStateOf(style.visible) }
+        var size by remember { mutableStateOf(style.size.toString()) }
+        var color by remember { mutableStateOf(style.color) }
+        var opacity by remember { mutableStateOf(style.opacity.toString()) }
+        var layer by remember { mutableStateOf(style.layer.toString()) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Показывать блок", "Show block"), Modifier.weight(1f))
+            Switch(visible, onCheckedChange = { visible = it })
+        }
+        Field(tr("Размер текста, sp • 12–96", "Text size, sp • 12–96"), size, {
+            size = it
+        }, number = true)
+        Field(tr("Цвет текста, #RRGGBB", "Text colour, #RRGGBB"), color, { color = it })
+        Field(tr("Непрозрачность, % • 25–100", "Opacity, % • 25–100"), opacity, {
+            opacity = it
+        }, number = true)
+        Field(tr("Слой • 0–4", "Layer • 0–4"), layer, { layer = it }, number = true)
+        OutlinedButton(onClick = {
+            val sp = size.toIntOrNull()
+            val alpha = opacity.toIntOrNull()
+            val z = layer.toIntOrNull()
+            if (sp == null || sp !in 12..96 || alpha == null || alpha !in 25..100 || z == null ||
+                z !in 0..4 ||
+                !Regex("#[0-9a-fA-F]{6}").matches(color)
+            ) {
+                invalid()
+            } else {
+                p.edit().putInt(block.field("size"), sp).putInt(block.field("opacity"), alpha)
+                    .putBoolean(block.field("visible"), visible).putInt(block.field("layer"), z)
+                    .putString(block.field("color"), color).apply()
+                refresh()
+            }
+        }) { Text(tr("Применить к блоку", "Apply to block")) }
+    }
+
+    @Composable private fun WeatherOptions() {
+        var source by remember { mutableStateOf(Weather.source(a)) }
+        var apiKey by remember { mutableStateOf("") }
+        var search by remember { mutableStateOf("") }
+        var selected by remember { mutableStateOf(Weather.place(a)) }
+        var results by remember { mutableStateOf(emptyList<Place>()) }
+        var busy by remember { mutableStateOf(false) }
+        var note by remember { mutableStateOf("") }
+        val jobs = rememberCoroutineScope()
+        WeatherSource.values().forEach { provider ->
+            FilterChip(source == provider, enabled = !busy, onClick = {
+                source = provider
+                apiKey = ""
+                results = emptyList()
+                note = ""
+            }, label = {
+                Text(
+                    if (provider ==
+                        WeatherSource.NONE
+                    ) {
+                        tr("Погода выключена", "Weather off")
+                    } else {
+                        provider.title
+                    }
+                )
+            })
+        }
+        if (source != WeatherSource.NONE) {
+            if (source != WeatherSource.OPEN_METEO) {
+                val known = Weather.hasKey(a, source)
+                Field(
+                    if (known) {
+                        tr(
+                            "Заменить сохранённый ключ",
+                            "Replace stored API key"
+                        )
+                    } else {
+                        tr("Ключ API", "API key")
+                    },
+                    apiKey,
+                    {
+                        apiKey =
+                            it
+                    },
+                    secret = true
+                )
+            }
+            Text(
+                if (source ==
+                    WeatherSource.OPEN_WEATHER
+                ) {
+                    tr("Поиск городов через OpenWeather", "City search by OpenWeather")
+                } else {
+                    tr(
+                        "Поиск городов через Open-Meteo и GeoNames",
+                        "City search by Open-Meteo and GeoNames"
+                    )
+                }
+            )
+            Field(tr("Название города", "City name"), search, { search = it })
+            OutlinedButton(enabled = !busy && search.trim().length >= 2, onClick = {
+                busy = true
+                jobs.launch {
+                    try {
+                        results = Weather.cities(a, search.trim().take(80), source, apiKey)
+                        note = if (results.isEmpty()) {
+                            tr(
+                                "Ничего не найдено",
+                                "No cities found"
+                            )
+                        } else {
+                            ""
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        note =
+                            tr(
+                                "Поиск не удался. Проверьте сеть и ключ сервиса.",
+                                "Search failed. Check the connection and provider key."
+                            )
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) {
+                Text(
+                    if (busy) {
+                        tr(
+                            "Идёт поиск…",
+                            "Searching…"
+                        )
+                    } else {
+                        tr("Найти город", "Search cities")
+                    }
+                )
+            }
+            results.forEach { place ->
+                TextButton(onClick = {
+                    selected = place
+                    results = emptyList()
+                    note = ""
+                }) { Text(place.name) }
+            }
+            if (note.isNotEmpty()) Text(note)
+            selected?.let { Text(tr("Город • ", "City • ") + it.name) }
+        }
+        Save {
+            val city = selected
+            if (source != WeatherSource.NONE &&
+                (
+                    city == null ||
+                        (
+                            source != WeatherSource.OPEN_METEO && apiKey.isBlank() &&
+                                !Weather.hasKey(a, source)
+                            )
+                    )
+            ) {
+                invalid()
+            } else if (!busy) {
+                val success = runCatching {
+                    if (source != WeatherSource.NONE &&
+                        source != WeatherSource.OPEN_METEO
+                    ) {
+                        Weather.saveKey(a, source, apiKey)
+                    }
+                    val edit = p.edit().putString("source", source.name)
+                    city?.let {
+                        edit.putString(
+                            "city",
+                            it.name
+                        ).putLong("lat", it.lat.toBits()).putLong("lon", it.lon.toBits())
+                    }
+                    edit.apply()
+                }.isSuccess
+                if (success) {
+                    apiKey = ""
+                    saved()
+                } else {
+                    a.notice("Хранилище ключей недоступно", "Android Keystore is unavailable")
+                }
+            }
+        }
+    }
+
+    @Composable private fun Gestures() {
+        Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
+        Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
+        Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
+        Text(
+            tr(
+                "Удержание капли или полоски открывает ассистента. Два касания полоски гасят экран.",
+                "Hold the pill or droplet to open the assistant. Double-tap the pill for a black screen."
+            )
+        )
+        OutlinedButton(onClick = {
+            runCatching { a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .onFailure {
+                    a.notice("Системные настройки недоступны", "System settings unavailable")
+                }
+        }) {
+            Text(tr("Системные действия навигации", "System navigation actions"))
+        }
+        OtherApps()
+    }
+
+    @Composable private fun OtherApps() {
+        val status by NavigationBridge.state.collectAsState()
+        val message = when (status) {
+            BridgeState.OFF -> tr(
+                "Используется служба специальных возможностей",
+                "Using Accessibility"
+            )
+
+            BridgeState.MISSING -> tr(
+                "Менеджер Shizuku остановлен или отсутствует",
+                "Shizuku is stopped or missing"
+            )
+
+            BridgeState.DENIED -> tr(
+                "Требуется разрешение в Shizuku",
+                "Permission required in Shizuku"
+            )
+
+            BridgeState.BINDING -> tr(
+                "Проверяются команды навигации",
+                "Checking navigation actions"
+            )
+
+            BridgeState.READY -> tr("Shizuku подключён", "Shizuku connected")
+
+            BridgeState.UNSUPPORTED -> tr(
+                "Требуется Shizuku 13+ и поддержка команд прошивкой",
+                "Requires Shizuku 13+ and firmware navigation commands"
+            )
+        }
+        Text(
+            tr("Служба навигации", "Navigation backend"),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(message)
+        OutlinedButton(onClick = {
+            NavigationBridge.enable(a)
+        }) { Text(tr("Подключить Shizuku", "Connect Shizuku")) }
+        if (status != BridgeState.OFF) {
+            TextButton(onClick = {
+                NavigationBridge.disable(a)
+            }) { Text(tr("Отключить в IOT Kiosk", "Disconnect in IOT Kiosk")) }
+            Text(
+                tr(
+                    "Разрешение можно отозвать в менеджере Shizuku",
+                    "Revoke the system grant in the Shizuku manager"
+                )
+            )
+        }
+        Flag(
+            "outsideEdges",
+            tr("Краевые жесты поверх других приложений", "Edge gestures over other apps"),
+            false
+        )
+        Text(
+            tr(
+                "Левая зона возвращает назад. Нижняя ведёт домой, а медленный свайп открывает недавние приложения.",
+                "The left edge goes back. Tap the bottom edge for Home or swipe up slowly for Recents."
+            )
+        )
+        OutlinedButton(onClick = {
+            val request =
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + a.packageName)
+                )
+            runCatching {
+                a.startActivity(request)
+            }.onFailure {
+                a.notice("Системные настройки недоступны", "System settings unavailable")
+            }
+        }) { Text(tr("Разрешение на показ поверх окон", "Display over other apps")) }
+    }
+
+    @Composable private fun Assistant() {
+        val modes = listOf(
+            "modal" to tr("Окно", "Bottom sheet"),
+            "full" to tr("Полный экран", "Full screen"),
+            "app" to tr("Приложение", "App")
+        )
+        var mode by remember { mutableStateOf(p.getString("assistMode", "modal").orEmpty()) }
+        var url by remember {
+            mutableStateOf(p.getString("assistUrl", "https://alice.yandex.ru/").orEmpty())
+        }
+        var height by remember { mutableStateOf(p.getInt("assistHeight", 55).toString()) }
+        var seconds by remember { mutableStateOf(p.getInt("assistTimeout", 60).toString()) }
+        var component by remember { mutableStateOf(p.getString("assistApp", "").orEmpty()) }
+        var picking by remember { mutableStateOf(false) }
+        for ((key, name) in modes) {
+            FilterChip(mode == key, onClick = {
+                mode = key
+            }, label = { Text(name) })
+        }
+        if (mode == "app") {
+            if (component.isNotBlank()) Text(component)
+            OutlinedButton(onClick = {
+                picking = !picking
+            }) { Text(tr("Выбрать приложение", "Choose app")) }
+            if (picking) {
+                val list = remember {
+                    val system = a.packageManager
+                    system.queryIntentActivities(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                        0
+                    )
+                        .filter {
+                            it.activityInfo.exported &&
+                                it.activityInfo.packageName != a.packageName
+                        }
+                        .map {
+                            it.loadLabel(system).toString() to
+                                ComponentName(
+                                    it.activityInfo.packageName,
+                                    it.activityInfo.name
+                                ).flattenToString()
+                        }
+                        .sortedBy { it.first.lowercase() }
+                }
+                list.forEach { (label, target) ->
+                    TextButton(onClick = {
+                        component = target
+                        picking = false
+                    }) { Text(label) }
+                }
+            }
+        } else {
+            Field(tr("Адрес ассистента (HTTPS)", "Assistant address (HTTPS)"), url, { url = it })
+            if (mode ==
+                "modal"
+            ) {
+                Field(tr("Высота окна, % • 30–90", "Sheet height, % • 30–90"), height, {
+                    height =
+                        it
+                }, number = true)
+            }
+            Field(
+                tr(
+                    "Закрыть без взаимодействия, с • 5–600",
+                    "Close after inactivity, s • 5–600"
+                ),
+                seconds,
+                {
+                    seconds =
+                        it
+                },
+                number = true
+            )
+        }
+        Save {
+            val h = height.toIntOrNull()
+            val s = seconds.toIntOrNull()
+            if (h == null || h !in 30..90 || s == null || s !in 5..600 ||
+                (mode != "app" && !httpsAddress(url)) ||
+                (mode == "app" && ComponentName.unflattenFromString(component) == null)
+            ) {
+                invalid()
+            } else {
+                p.edit().putString(
+                    "assistMode",
+                    mode
+                ).putString("assistUrl", url.trim()).putString("assistApp", component)
+                    .putInt("assistHeight", h).putInt("assistTimeout", s).apply()
+                saved()
+            }
+        }
+        OutlinedButton(onClick = {
+            AssistantActivity.role(a)
+        }) { Text(tr("Выбрать системного ассистента", "Choose default assistant")) }
+    }
+}

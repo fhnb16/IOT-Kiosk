@@ -1,0 +1,135 @@
+package ru.fhnb.iotkiosk
+
+import android.content.SharedPreferences
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.fhnb.iotkiosk.features.DisplayTile
+
+internal class DomLibrary(private val prefs: SharedPreferences) {
+    var config = runCatching {
+        JSONObject(prefs.getString("dom", "{}")!!)
+    }.getOrDefault(JSONObject())
+        private set
+    private val undo = ArrayDeque<String>()
+    private var lastSave = 0L
+    private val values = runCatching {
+        JSONObject(prefs.getString("values", "{}")!!)
+    }.getOrDefault(JSONObject())
+    val rules get() = config.optJSONArray("rules") ?: JSONArray()
+    val bindings get() = config.optJSONArray("bindings") ?: JSONArray()
+    companion object {
+        fun validate(new: JSONObject) {
+            require(new.toString().length <= 128_000)
+            for (key in listOf("rules", "bindings")) {
+                if (!new.has(key)) continue
+                val items = new.getJSONArray(key)
+                require(items.length() <= 150)
+                val seen = mutableSetOf<String>()
+                for (index in 0 until items.length()) {
+                    val row = items.getJSONObject(index)
+                    require(row.getString("id").let { it.length in 1..96 && seen.add(it) })
+                    val pattern = if (key ==
+                        "rules"
+                    ) {
+                        row.getJSONObject("scope").getString("urlPattern")
+                    } else {
+                        row.getString("urlPattern")
+                    }
+                    require(pattern.startsWith("https://") && pattern.length <= 400)
+                    val selectors = if (key ==
+                        "rules"
+                    ) {
+                        listOf("selector")
+                    } else {
+                        listOf("container", "item", "label", "value")
+                    }
+                    for (field in selectors) require(row.getString(field).length in 1..500)
+                }
+            }
+        }
+    }
+    fun replace(new: JSONObject) {
+        validate(new)
+        if (undo.size == 25) undo.removeFirst()
+        undo.addLast(config.toString())
+        commit(new)
+    }
+    private fun commit(value: JSONObject) {
+        config = value
+        prefs.edit().putString("dom", value.toString()).apply()
+    }
+    fun undo() = undo.removeLastOrNull()?.let {
+        commit(JSONObject(it))
+        true
+    } ?: false
+    fun add(selection: JSONObject, url: String, bind: Boolean) {
+        val scope = origin(url) + java.net.URI(url).rawPath.orEmpty().ifEmpty { "/" } + "*"
+        val next = JSONObject(config.toString())
+        val item = if (bind) {
+            JSONObject(selection.getJSONObject("bindingSuggestion").toString())
+                .put("urlPattern", scope).put("refreshSec", 60).put("maxItems", 12)
+        } else {
+            val candidates = selection.getJSONArray("selectors")
+            val alternatives = JSONArray()
+            for (index in 1 until minOf(
+                8,
+                candidates.length()
+            )) {
+                alternatives.put(candidates.getJSONObject(index).getString("selector"))
+            }
+            JSONObject().put(
+                "selector",
+                candidates.getJSONObject(0).getString("selector")
+            ).put("selectorAlternatives", alternatives)
+                .put("action", "hide").put("scope", JSONObject().put("urlPattern", scope))
+        }
+        val name = if (bind) "bindings" else "rules"
+        val items = next.optJSONArray(name) ?: JSONArray()
+        items.put(item.put("id", UUID.randomUUID().toString()).put("enabled", true))
+        next.put(name, items)
+        replace(next)
+    }
+    fun observe(event: JSONObject) {
+        val batch = event.optJSONArray("bindings") ?: return
+        val ids = (0 until bindings.length()).map {
+            bindings.getJSONObject(it).optString("id")
+        }.toSet()
+        for (i in 0 until batch.length()) {
+            val item = batch.getJSONObject(i)
+            val id = item.optString("id")
+            if (id in ids) values.put(id, item)
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastSave >= 60_000 && values.length() <= 150) {
+            val json = values.toString()
+            if (json.length <= 128_000 &&
+                prefs.getString("values", "") != json
+            ) {
+                prefs.edit().putString("values", json).apply()
+            }
+            lastSave = now
+        }
+    }
+    fun tiles(): List<DisplayTile> = buildList {
+        for (index in 0 until bindings.length()) {
+            val id = bindings.getJSONObject(index).optString("id")
+            val rows = values.optJSONObject(id)?.optJSONArray("values") ?: continue
+            for (i in 0 until minOf(12, rows.length())) {
+                val row = rows.getJSONObject(i)
+                add(
+                    DisplayTile(
+                        row.optString("label").take(100),
+                        (
+                            row.optString("value") +
+                                row.optString("unit")
+                            ).take(100),
+                        row.optLong("ts") * 1000,
+                        id
+                    )
+                )
+                if (size >= 24) return@buildList
+            }
+        }
+    }
+}

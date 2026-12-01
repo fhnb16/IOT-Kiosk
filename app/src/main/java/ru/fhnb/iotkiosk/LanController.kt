@@ -1,0 +1,200 @@
+package ru.fhnb.iotkiosk
+
+import android.os.Handler
+import android.os.Looper
+import java.security.MessageDigest
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.fhnb.iotkiosk.features.DisplayProfile
+
+internal enum class LanAction(val wireName: String) {
+    RELOAD("reload"),
+    SAVER("saver"),
+    WAKE("wake");
+
+    companion object {
+        fun parse(value: String): LanAction = entries.firstOrNull { it.wireName == value }
+            ?: throw LanError("400 Bad Request", "unknown_action")
+    }
+}
+
+internal class LanError(val status: String, val code: String) : Exception(code)
+
+internal class LanController(
+    private val read: () -> JSONObject,
+    private val write: (Profile) -> Unit,
+    private val command: (LanAction) -> Unit,
+    private val available: () -> Boolean
+) {
+    data class Profile(val options: Options, val dom: JSONObject?, val display: JSONObject?)
+
+    private val main = Handler(Looper.getMainLooper())
+
+    fun snapshot(valid: () -> Boolean): JSONObject = onPanel(valid) {
+        envelope(transferable(read()))
+    }
+
+    fun save(request: JSONObject, valid: () -> Boolean): JSONObject {
+        val data =
+            request.optJSONObject("profile") ?: throw LanError("400 Bad Request", "invalid_profile")
+        val incoming = try {
+            parseProfile(transferable(data))
+        } catch (_: IllegalArgumentException) {
+            throw LanError("400 Bad Request", "invalid_profile")
+        } catch (_: IllegalStateException) {
+            throw LanError("400 Bad Request", "invalid_profile")
+        } catch (_: org.json.JSONException) {
+            throw LanError("400 Bad Request", "invalid_profile")
+        } catch (_: java.time.DateTimeException) {
+            throw LanError("400 Bad Request", "invalid_profile")
+        } catch (_: java.net.URISyntaxException) {
+            throw LanError("400 Bad Request", "invalid_profile")
+        }
+        return onPanel(valid) {
+            if (request.optString("revision") != revision(transferable(read()))) {
+                throw LanError("409 Conflict", "profile_changed")
+            }
+            write(incoming)
+            envelope(transferable(read()))
+        }
+    }
+
+    fun action(action: LanAction, valid: () -> Boolean): JSONObject = onPanel(valid) {
+        command(action)
+        JSONObject().put("ok", true)
+    }
+
+    private fun <T> onPanel(valid: () -> Boolean, work: () -> T): T {
+        val task = FutureTask {
+            if (!valid() || !available()) throw LanError("403 Forbidden", "panel_unavailable")
+            work()
+        }
+        if (!main.post(task)) throw LanError("503 Service Unavailable", "panel_unavailable")
+        return try {
+            task.get(3, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            task.cancel(false)
+            throw LanError("503 Service Unavailable", "panel_busy")
+        } catch (error: ExecutionException) {
+            when (val cause = error.cause) {
+                is LanError -> throw cause
+                is IllegalStateException -> throw LanError("409 Conflict", "action_unavailable")
+                else -> throw error
+            }
+        }
+    }
+
+    companion object {
+        private val actions = setOf("hide", "remove", "collapse", "dim", "blur", "noClick")
+
+        fun transferable(profile: JSONObject): JSONObject = JSONObject(profile.toString()).apply {
+            val dom = optJSONObject("dom") ?: return@apply
+            dom.remove("lastValues")
+            val bindings = dom.optJSONArray("bindings") ?: return@apply
+            for (index in 0 until bindings.length()) {
+                bindings.optJSONObject(
+                    index
+                )?.remove("lastValues")
+            }
+        }
+
+        fun parseProfile(data: JSONObject): Profile {
+            val options = Options.parse(data)
+            val dom = data.optJSONObject("dom")
+            require(!data.has("dom") || dom != null) { "dom" }
+            val display = data.optJSONObject("display")
+            require(!data.has("display") || display != null) { "display" }
+            dom?.let(::validateDom)
+            display?.let(DisplayProfile::validate)
+            return Profile(options, dom, display)
+        }
+
+        private fun validateDom(dom: JSONObject) {
+            require(dom.toString().length <= 128_000) { "dom" }
+            for (key in listOf("enabled", "showHidden", "dark")) {
+                if (dom.has(key)) require(dom.get(key) is Boolean) { key }
+            }
+            if (dom.has(
+                    "unstableClasses"
+                )
+            ) {
+                validateStrings(dom.getJSONArray("unstableClasses"), 10, 59)
+            }
+            for (collection in listOf("rules", "bindings")) {
+                if (!dom.has(collection)) continue
+                val items = dom.getJSONArray(collection)
+                require(items.length() <= if (collection == "rules") 100 else 20) { collection }
+                val ids = HashSet<String>()
+                for (index in 0 until items.length()) {
+                    val item = items.getJSONObject(index)
+                    val id = item.getString("id")
+                    require(id.length in 1..100 && ids.add(id)) { "id" }
+                    if (item.has("enabled")) require(item.get("enabled") is Boolean) { "enabled" }
+                    if (collection == "rules") {
+                        require(item.getString("action") in actions) { "action" }
+                        require(item.optString("mode", "css") in setOf("css", "jsText")) { "mode" }
+                        scope(item.getJSONObject("scope").getString("urlPattern"))
+                        selector(item.getString("selector"))
+                        if (item.has("selectorAlternatives")) {
+                            val alternatives = item.getJSONArray("selectorAlternatives")
+                            require(alternatives.length() <= 8) { "selectorAlternatives" }
+                            for (alternative in 0 until alternatives.length()) {
+                                selector(
+                                    alternatives.getString(alternative)
+                                )
+                            }
+                        }
+                        if (item.optString("mode") ==
+                            "jsText"
+                        ) {
+                            require(item.optString("text").length in 1..200) { "text" }
+                        }
+                    } else {
+                        scope(item.getString("urlPattern"))
+                        for (key in listOf(
+                            "container",
+                            "item",
+                            "label",
+                            "value"
+                        )) {
+                            selector(item.getString(key))
+                        }
+                        require(item.optInt("refreshSec", 60) in 10..3600) { "refreshSec" }
+                        require(item.optInt("maxItems", 12) in 1..20) { "maxItems" }
+                        require(item.optString("name").length <= 120) { "name" }
+                    }
+                }
+            }
+        }
+
+        private fun scope(value: String) {
+            require(value.length in 1..400)
+            httpsAddress(value)
+        }
+
+        private fun selector(value: String) {
+            require(
+                value.length in 1..500 && value.none {
+                    it in "{};" || it.code < 32
+                }
+            ) { "selector" }
+        }
+
+        private fun validateStrings(values: JSONArray, count: Int, length: Int) {
+            require(values.length() <= count)
+            for (index in 0 until values.length()) require(values.getString(index).length <= length)
+        }
+
+        private fun revision(profile: JSONObject): String = MessageDigest.getInstance(
+            "SHA-256"
+        ).digest(profile.toString().toByteArray(Charsets.UTF_8)).hex()
+
+        private fun envelope(profile: JSONObject): JSONObject = JSONObject()
+            .put("revision", revision(profile))
+            .put("profile", profile)
+    }
+}

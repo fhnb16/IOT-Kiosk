@@ -1,0 +1,89 @@
+name: Android
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash gradlew ktlintCheck detekt --continue
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [Webview, Gecko]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Assemble, run JVM tests and Android Lint
+        run: bash gradlew ":app:assemble${{ matrix.flavor }}Debug" ":app:test${{ matrix.flavor }}DebugUnitTest" ":app:lint${{ matrix.flavor }}Debug"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.flavor }}-development-signed
+          path: app/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.event.repository.fork == false
+    needs: [verify, kotlin-checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Calculate stable build version
+        run: |
+          base=$(sed -n 's/^VERSION_NAME_BASE=//p' gradle.properties)
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VN=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "VC=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+      - name: Build signed APKs
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Set release signing secrets in repository settings}"
+          umask 077
+          export KEYSTORE_FILE="$RUNNER_TEMP/iot-release.jks"
+          trap 'rm -f -- "$KEYSTORE_FILE"' EXIT
+          printf %s "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          bash gradlew :app:assembleRelease -PversionName="$VN" -PversionCode="$VC" -PupdateRepository="$GITHUB_REPOSITORY"
+      - name: Verify and package
+        run: |
+          last=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
+          git log --no-merges --pretty='format:- %s' "${last:+$last..}HEAD" > "$RUNNER_TEMP/notes.md"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          python3 scripts/release_meta.py --version "$VN" --code "$VC" --apksigner "$tools/apksigner" --aapt "$tools/aapt" --notes "$RUNNER_TEMP/notes.md" --destination dist
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VN" dist/* --target "$GITHUB_SHA" --title "IOT Kiosk $VN" --notes-file "$RUNNER_TEMP/notes.md"

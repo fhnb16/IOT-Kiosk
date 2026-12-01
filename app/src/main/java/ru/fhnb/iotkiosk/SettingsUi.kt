@@ -1,0 +1,532 @@
+package ru.fhnb.iotkiosk
+
+import android.provider.Settings
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+@Composable internal fun Choices(
+    label: String,
+    names: List<Pair<String, String>>,
+    current: String,
+    select: (String) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Action(
+            label + "  ·  " + (
+                names.find {
+                    it.first == current
+                }?.second ?: current
+                )
+        ) { open = true }
+        DropdownMenu(open, { open = false }) {
+            names.forEach { (value, title) ->
+                DropdownMenuItem(text = { Text(title) }, onClick = {
+                    open = false
+                    select(value)
+                })
+            }
+        }
+    }
+}
+
+@Composable internal fun Toggle(label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(enabled, onCheckedChange = onChange)
+    }
+}
+
+@Composable internal fun SettingsScreen(a: LauncherActivity) {
+    val o = a.options
+    var url by remember(o.url) { mutableStateOf(o.url) }
+    var quick by remember(o.shortcuts) { mutableStateOf(o.shortcuts.joinToString("\n")) }
+    var ua by remember(o.customUa) { mutableStateOf(o.customUa) }
+    var identity by remember(o.uaMode) { mutableStateOf(o.uaMode) }
+    SheetPage(a, a.t("Настройки", "Settings")) {
+        Section(a.t("Веб-панель", "Web panel"))
+        OutlinedTextField(url, {
+            url = it
+        }, label = {
+            Text(a.t("Стартовый адрес", "Start URL"))
+        }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(quick, {
+            quick = it
+        }, label = {
+            Text(a.t("Быстрые адреса, по одному в строке", "Quick URLs, one per line"))
+        }, modifier = Modifier.fillMaxWidth())
+        Text(
+            a.t(
+                "Адреса из этого списка получают доступ к редактору страницы",
+                "These addresses can use the page editor"
+            ),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Button(onClick = {
+            runCatching {
+                val links = quick.lines().filter(String::isNotBlank).map(::httpsAddress).distinct()
+                require(links.size <= 16)
+                a.applyOptions(o.copy(url = httpsAddress(url), shortcuts = links))
+                a.say(a.t("Адреса сохранены", "Addresses saved"))
+            }
+                .onFailure {
+                    a.say(
+                        a.t(
+                            "Укажите HTTPS-адрес. Допускается до 16 ссылок.",
+                            "Enter an HTTPS URL. Up to 16 shortcuts are supported."
+                        )
+                    )
+                }
+        }) { Text(a.t("Сохранить адреса", "Save addresses")) }
+        Adjust(a.t("Размер текста страницы, %", "Page text size, %"), o.zoom, 50..200) {
+            a.applyOptions(o.copy(zoom = it))
+        }
+        Choices(
+            "User-Agent",
+            listOf(
+                "android" to "Android",
+                "desktop" to "Desktop",
+                "custom" to a.t("Свой", "Custom")
+            ),
+            identity
+        ) {
+            identity = it
+            if (it != "custom") a.applyOptions(o.copy(uaMode = it))
+        }
+        if (identity == "custom") {
+            OutlinedTextField(ua, {
+                ua = it.take(512)
+            }, label = {
+                Text("User-Agent")
+            }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(
+                enabled = ua.isNotBlank() && ua.all {
+                    it.code in 32..126
+                },
+                onClick = {
+                    a.applyOptions(o.copy(uaMode = "custom", customUa = ua))
+                }
+            ) { Text(a.t("Применить User-Agent", "Apply User-Agent")) }
+        }
+        Action(a.t("Правила и данные страницы", "Page rules and data")) { a.show(Page.RULES) }
+        Presets(a)
+        Section(a.t("Режим работы", "Operating mode"))
+        Choices(
+            a.t("Режим", "Mode"),
+            listOf(
+                "PANEL" to a.t("Панель", "Panel"),
+                "LAUNCHER" to a.t("Рабочий стол", "Launcher"),
+                "KIOSK" to a.t("Киоск", "Kiosk")
+            ),
+            a.mode
+        ) {
+            if (it == "KIOSK") a.prompt = "enterKiosk" else a.changeMode(it)
+        }
+        Action(a.t("Выбрать домашнее приложение", "Choose Home app")) { a.chooseHome() }
+        Action(a.t("Служба системной навигации", "System navigation service")) {
+            a.system(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        }
+        Toggle(a.t("Жесты и капля", "Gestures and droplet"), o.gestures) {
+            a.applyOptions(o.copy(gestures = it))
+        }
+        Toggle(a.t("Полноэкранный режим", "Immersive mode"), o.immersive) {
+            a.applyOptions(o.copy(immersive = it))
+        }
+        Action(a.t("Экран, заставка и ассистент", "Display, screensaver and assistant")) {
+            a.display.settings()
+        }
+        Section(a.t("Оформление", "Appearance"))
+        Choices(
+            a.t("Тема", "Theme"),
+            listOf(
+                "dark" to a.t("Тёмная", "Dark"),
+                "light" to a.t("Светлая", "Light"),
+                "system" to a.t("Системная", "System"),
+                "amoled" to "AMOLED"
+            ),
+            o.theme
+        ) { a.applyOptions(o.copy(theme = it)) }
+        Choices(
+            a.t("Ориентация", "Orientation"),
+            listOf(
+                "auto" to a.t("Авто", "Auto"),
+                "portrait" to a.t("Книжная", "Portrait"),
+                "landscape" to a.t("Альбомная", "Landscape")
+            ),
+            o.orientation
+        ) {
+            a.applyOptions(o.copy(orientation = it))
+        }
+        Adjust(a.t("Масштаб интерфейса, %", "Interface scale, %"), o.scale, 80..160) {
+            a.applyOptions(o.copy(scale = it))
+        }
+        Choices(a.t("Язык", "Language"), listOf("ru" to "Русский", "en" to "English"), o.locale) {
+            a.applyOptions(o.copy(locale = it))
+        }
+        Section(a.t("Обслуживание", "Maintenance"))
+        Action(
+            if (a.pin.configured) {
+                a.t(
+                    "Сменить PIN",
+                    "Change PIN"
+                )
+            } else {
+                a.t("Создать PIN", "Set PIN")
+            }
+        ) {
+            a.gate {
+                a.prompt =
+                    "create"
+            }
+        }
+        Action(a.t("Экспорт настроек и правил", "Export settings and rules")) { a.exportFile() }
+        Action(a.t("Импорт настроек и правил", "Import settings and rules")) { a.importFile() }
+        Action(a.t("Устройство и права", "Device and permissions")) { a.show(Page.DIAGNOSTICS) }
+        if (a.lanInfo.isBlank()) {
+            Action(a.t("Открыть доступ по LAN", "Open LAN access")) {
+                a.prompt =
+                    "lan"
+            }
+        } else {
+            SelectionContainer { Text(a.lanInfo, style = MaterialTheme.typography.bodySmall) }
+            Action(a.t("Закрыть доступ по LAN", "Close LAN access")) { a.stopLan() }
+        }
+        Action(a.t("Проверить обновления", "Check for updates")) { a.checkUpdate() }
+        UpdateScheduleControls()
+        a.release?.let { update ->
+            Action(
+                a.t(
+                    "Скачать",
+                    "Download"
+                ) + " " + update.name + " · " + (update.asset.size / 1048576) + " MiB"
+            ) {
+                a.getUpdate()
+            }
+        }
+        if (a.verified !=
+            null
+        ) {
+            Action(a.t("Установить проверенный APK", "Install verified APK")) {
+                a.installUpdate()
+            }
+        }
+        if (a.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (a.message.isNotBlank()) Text(a.message, style = MaterialTheme.typography.bodySmall)
+        Action(a.t("Перейти в аварийный режим", "Enter recovery mode")) { a.changeMode("SAFEMODE") }
+    }
+}
+
+@Composable private fun Presets(a: LauncherActivity) {
+    var title by remember { mutableStateOf("") }
+    var names by remember { mutableStateOf(a.presetList().keys().asSequence().sorted().toList()) }
+    var selected by remember { mutableStateOf(names.firstOrNull().orEmpty()) }
+    Section(a.t("Пресеты", "Presets"))
+    OutlinedTextField(title, {
+        title = it.take(48)
+    }, singleLine = true, label = {
+        Text(a.t("Имя пресета", "Preset name"))
+    }, modifier = Modifier.fillMaxWidth())
+    OutlinedButton(enabled = title.isNotBlank(), onClick = {
+        runCatching {
+            a.savePreset(title.trim())
+            selected = title.trim()
+            names =
+                a.presetList().keys().asSequence().sorted().toList()
+            title = ""
+        }
+            .onFailure { a.say(a.t("Сохраните до 16 пресетов", "Save up to 16 presets")) }
+    }) { Text(a.t("Сохранить текущие настройки", "Save current settings")) }
+    if (names.isNotEmpty()) {
+        Choices(a.t("Пресет", "Preset"), names.map { it to it }, selected) { selected = it }
+        Row {
+            TextButton(onClick = {
+                runCatching { a.usePreset(selected) }.onFailure { a.say(it.javaClass.simpleName) }
+            }) { Text(a.t("Применить", "Apply")) }
+            TextButton(onClick = {
+                a.removePreset(selected)
+                names = names - selected
+                selected =
+                    names.firstOrNull().orEmpty()
+            }) { Text(a.t("Удалить", "Delete")) }
+        }
+    }
+}
+
+@Composable internal fun RulesScreen(a: LauncherActivity) {
+    var draft by remember { mutableStateOf(a.dom.config.toString(2)) }
+    SheetPage(a, a.t("Правила страницы", "Page rules")) {
+        Action(a.t("Выбрать элемент для скрытия", "Pick an element to hide")) { a.pick(false) }
+        Action(a.t("Привязать данные карточек", "Bind card data")) { a.pick(true) }
+        Action(a.t("Посмотреть дерево элементов", "Browse element tree")) {
+            a.show(Page.WEB)
+            a.command("tree")
+        }
+        if (a.domStats.isNotBlank()) Text(a.domStats)
+        OutlinedTextField(draft, {
+            draft = it
+        }, label = {
+            Text("JSON")
+        }, modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 14)
+        Action(a.t("Применить правила", "Apply rules")) {
+            runCatching {
+                a.dom.replace(JSONObject(draft))
+                a.engine?.configureDom(a.dom.config)
+                a.say("OK")
+            }.onFailure { a.say(a.t("Проверьте JSON правил", "Check rule JSON")) }
+        }
+        Action(a.t("Отменить последнее изменение", "Undo last change")) {
+            if (a.dom.undo()) {
+                draft = a.dom.config.toString(2)
+                a.engine?.configureDom(a.dom.config)
+            }
+        }
+        Action(a.t("Отключить все правила", "Disable all rules")) {
+            a.dom.replace(JSONObject())
+            draft =
+                "{}"
+            a.engine?.configureDom(a.dom.config)
+        }
+    }
+}
+
+@Composable internal fun DeviceScreen(a: LauncherActivity) {
+    var data by remember { mutableStateOf(a.diagnostics()) }
+    val device = a.deviceControls
+    var permitted by remember { mutableStateOf(device.hasBrightnessGrant) }
+    var level by remember { mutableIntStateOf(a.options.brightness) }
+    var reboot by remember { mutableStateOf(false) }
+    fun perform(work: () -> Unit) {
+        runCatching(work).onFailure { a.say(it.localizedMessage ?: it.javaClass.simpleName) }
+    }
+    SheetPage(a, a.t("Устройство и права", "Device and permissions")) {
+        SelectionContainer { Text(data) }
+        Action(a.t("Проверить заново", "Check again")) {
+            data = a.diagnostics()
+            permitted =
+                device.hasBrightnessGrant
+        }
+        Section(a.t("Подсветка устройства", "System backlight"))
+        if (!permitted) {
+            Action(
+                a.t("Разрешить изменение системной яркости", "Allow system brightness changes")
+            ) {
+                perform { device.requestSystemBrightness() }
+            }
+        } else {
+            Adjust(a.t("Уровень, %", "Level, %"), level, 1..100) { level = it }
+            if (!device.pending) {
+                Action(a.t("Проверить на 10 секунд", "Try for 10 seconds")) {
+                    perform { device.previewBrightness(level) }
+                }
+            } else {
+                Button(onClick = {
+                    perform { device.confirm() }
+                }) { Text(a.t("Оставить уровень", "Keep level")) }
+            }
+            Action(a.t("Восстановить прежнюю подсветку", "Restore previous backlight")) {
+                perform { device.restoreBrightness() }
+            }
+        }
+        if (device.owner) {
+            Section("Device Owner")
+            Action(a.t("Перезагрузить устройство", "Restart device")) { reboot = true }
+        }
+    }
+    if (reboot) {
+        AlertDialog(
+            onDismissRequest = {
+                reboot = false
+            },
+            title = { Text(a.t("Перезагрузить устройство?", "Restart device?")) },
+            text = {
+                Text(
+                    a.t(
+                        "Работа всех приложений на панели будет прервана",
+                        "All apps on the panel will close"
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    reboot = false
+                    perform { device.reboot() }
+                }) { Text(a.t("Перезагрузить", "Restart")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { reboot = false }) { Text(a.t("Отмена", "Cancel")) }
+            }
+        )
+    }
+}
+
+@Composable internal fun PanelDialogs(a: LauncherActivity) {
+    val prompt = a.prompt
+    if (prompt in listOf("create", "verify")) {
+        var value by remember(prompt) { mutableStateOf("") }
+        var confirm by remember(prompt) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { a.cancelPrompt() },
+            title = {
+                Text(
+                    if (prompt ==
+                        "create"
+                    ) {
+                        a.t("Новый PIN", "New PIN")
+                    } else {
+                        "PIN"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PinField(value, { value = it }, "PIN · 4–12")
+                    if (prompt ==
+                        "create"
+                    ) {
+                        PinField(confirm, { confirm = it }, a.t("Повторите PIN", "Repeat PIN"))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !a.busy && value.length >= 4, onClick = {
+                    a.unlock(value, confirm)
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { a.cancelPrompt() }) { Text(a.t("Отмена", "Cancel")) }
+            }
+        )
+    } else if (prompt in listOf("enterKiosk", "lan")) {
+        val kiosk = prompt == "enterKiosk"
+        AlertDialog(
+            onDismissRequest = {
+                a.cancelPrompt()
+            },
+            title = {
+                Text(
+                    if (kiosk) {
+                        a.t(
+                            "Включить киоск?",
+                            "Enable kiosk?"
+                        )
+                    } else {
+                        a.t("Доступ из локальной сети", "Local network access")
+                    }
+                )
+            },
+            text = {
+                Text(
+                    if (kiosk) {
+                        a.t(
+                            "Для выхода нажмите пять раз в левом верхнем углу и введите PIN. Системная блокировка требует Device Owner.",
+                            "To exit, tap the top-left corner five times and enter the PIN. System lock requires Device Owner."
+                        )
+                    } else {
+                        a.t(
+                            "Сеанс HTTPS на 15 минут. Сверьте отпечаток сертификата на компьютере и введите код с панели. Сеанс закроется при сворачивании приложения.",
+                            "HTTPS session for 15 minutes. Compare the certificate fingerprint on your computer and enter the panel code. Leaving the app closes the session."
+                        )
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    a.cancelPrompt()
+                    if (kiosk) a.changeMode("KIOSK") else a.requestLan()
+                }) { Text(a.t("Включить", "Enable")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { a.cancelPrompt() }) { Text(a.t("Отмена", "Cancel")) }
+            }
+        )
+    }
+    a.selection?.let { s ->
+        val node = s.optJSONObject("node")
+        AlertDialog(
+            onDismissRequest = {
+                a.selection = null
+                a.command("picker", JSONObject().put("enabled", false))
+            },
+            title = { Text(a.t("Элемент страницы", "Page element")) },
+            text = {
+                Column {
+                    Text(node?.optString("selector").orEmpty().take(240))
+                    Text(node?.optString("text").orEmpty().take(100))
+                    Row {
+                        TextButton(onClick = {
+                            a.command("parent")
+                        }) { Text(a.t("↑ Родитель", "↑ Parent")) }
+                        TextButton(onClick = {
+                            a.command("child")
+                        }) { Text(a.t("↓ Потомок", "↓ Child")) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    a.confirmSelection()
+                }) { Text(if (a.bindingMode) a.t("Привязать", "Bind") else a.t("Скрыть", "Hide")) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    a.selection = null
+                    a.command("picker", JSONObject().put("enabled", false))
+                }) { Text(a.t("Отмена", "Cancel")) }
+            }
+        )
+    }
+    a.tree?.let { event ->
+        val nodes = event.optJSONArray("nodes")
+        AlertDialog(onDismissRequest = {
+            a.tree = null
+        }, title = { Text(a.t("Элементы", "Elements")) }, text = {
+            LazyColumn {
+                items(nodes?.length() ?: 0) { i ->
+                    val item = nodes!!.getJSONObject(i)
+                    TextButton(onClick = {
+                        a.tree = null
+                        a.bindingMode = false
+                        a.command(
+                            "select",
+                            JSONObject().put("selector", item.optString("selector"))
+                        )
+                    }) {
+                        Text(item.optString("tag") + "  " + item.optString("text").take(50))
+                    }
+                }
+            }
+        }, confirmButton = {
+            TextButton(onClick = { a.tree = null }) { Text(a.t("Закрыть", "Close")) }
+        })
+    }
+}
+
+@Composable private fun PinField(value: String, change: (String) -> Unit, title: String) {
+    OutlinedTextField(
+        value,
+        {
+            if (it.length <= 12 &&
+                it.all { c -> c in '0'..'9' }
+            ) {
+                change(it)
+            }
+        },
+        singleLine = true,
+        label = { Text(title) },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+    )
+}
