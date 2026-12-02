@@ -1,26 +1,47 @@
 package ru.fhnb.iotkiosk.features
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import androidx.compose.runtime.mutableStateOf
 import java.lang.ref.WeakReference
+import ru.fhnb.iotkiosk.bootNumber
+import ru.fhnb.iotkiosk.userUnlocked
 
 class PanelNavigation : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
-        active = WeakReference(this)
-        PerimeterWindows.refresh()
+        active.value = WeakReference(this)
+        val boot = bootNumber()
+        if (boot >= 0) observation(this).edit().putInt("connectedBoot", boot).apply()
+        if (userUnlocked()) PerimeterWindows.refresh()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
     override fun onUnbind(intent: Intent?): Boolean {
-        active.clear()
-        PerimeterWindows.refresh()
+        active.value = WeakReference(null)
+        if (userUnlocked()) PerimeterWindows.refresh()
         return super.onUnbind(intent)
     }
 
     companion object {
-        private var active = WeakReference<PanelNavigation>(null)
+        private val active = mutableStateOf(WeakReference<PanelNavigation>(null))
+        private fun observation(c: Context) =
+            c.createDeviceProtectedStorageContext().getSharedPreferences("navigationBoot", 0)
+
+        internal fun needsRecovery(c: Context): Boolean {
+            if (connected()) return false
+            val last = observation(c).getInt("connectedBoot", -1)
+            if (last < 0 || last >= c.bootNumber()) return false
+            val enabled = Settings.Secure.getString(
+                c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val component = ComponentName(c, PanelNavigation::class.java)
+            return enabled.split(':').none { ComponentName.unflattenFromString(it) == component }
+        }
         private val actions = setOf(
             GLOBAL_ACTION_BACK,
             GLOBAL_ACTION_HOME,
@@ -29,10 +50,11 @@ class PanelNavigation : AccessibilityService() {
             GLOBAL_ACTION_QUICK_SETTINGS,
             GLOBAL_ACTION_POWER_DIALOG
         )
-        internal fun connected(): Boolean = active.get() != null
+        internal fun connected(): Boolean = active.value.get() != null
         fun action(action: Int): Boolean = NavigationBridge.dispatch(action) || publicAction(action)
         internal fun publicAction(action: Int): Boolean {
-            val service = active.get() ?: return false
+            val service = active.value.get() ?: return false
+            if (!service.userUnlocked()) return false
             if (service.restrictedPanel && action != GLOBAL_ACTION_POWER_DIALOG) return false
             return action in actions && service.performGlobalAction(action)
         }

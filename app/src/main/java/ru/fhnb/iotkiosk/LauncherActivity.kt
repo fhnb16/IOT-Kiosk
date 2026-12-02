@@ -56,7 +56,6 @@ class LauncherActivity : ComponentActivity() {
     internal var mode by mutableStateOf("PANEL")
     internal var page by mutableStateOf(Page.WEB)
     internal var settingsSection by mutableStateOf("")
-    internal var frozenPage by mutableStateOf<android.graphics.Bitmap?>(null)
     internal var drawer by mutableStateOf(false)
     internal var prompt by mutableStateOf("")
     internal var message by mutableStateOf("")
@@ -73,6 +72,10 @@ class LauncherActivity : ComponentActivity() {
     internal var lanInfo by mutableStateOf("")
     internal var engine: PanelBrowser? = null
     internal var browserVisible by mutableStateOf(false)
+    internal var autoReload by mutableStateOf(false)
+        private set
+    internal var needsManualLoad by mutableStateOf(false)
+        private set
     internal var browserGeneration by androidx.compose.runtime.mutableIntStateOf(0)
     private var resumeUrl: String? = null
     private val lowMemory by lazy {
@@ -148,6 +151,8 @@ class LauncherActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         options = Options.read(prefs)
+        autoReload = prefs.getBoolean("pageRetry", false)
+        needsManualLoad = !autoReload && savedInstanceState?.getBoolean("browserWasLoaded") == true
         mode = prefs.getString("mode", "PANEL") ?: "PANEL"
         favorites = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
         page = firstPage()
@@ -188,8 +193,21 @@ class LauncherActivity : ComponentActivity() {
         drawer = false
         show(firstPage())
     }
+    internal fun changeAutoReload(enabled: Boolean) {
+        prefs.edit().putBoolean("pageRetry", enabled).apply()
+        autoReload = enabled
+        if (enabled) needsManualLoad = false
+    }
+
+    internal fun requestPage() {
+        val existing = engine
+        needsManualLoad = false
+        if (existing == null) browser() else existing.reload()
+    }
+
     internal fun browser(): PanelBrowser {
         check(mode != "SAFEMODE")
+        needsManualLoad = false
         engine?.let { return it }
         return PanelBrowser(this, ::webEvent).also {
             engine = it
@@ -206,6 +224,8 @@ class LauncherActivity : ComponentActivity() {
             "selection" -> if (mode != "KIOSK" && page == Page.WEB) selection = event
 
             "bindings" -> dom.observe(event)
+
+            "styleRejected" -> say(t("Движок страницы отклонил правило CSS", "Page engine rejected a CSS rule"))
 
             "tree" -> tree = event
 
@@ -276,6 +296,7 @@ class LauncherActivity : ComponentActivity() {
     }
     internal fun applyOptions(new: Options) {
         val old = options
+        if (old.brightness != new.brightness) deviceControls.useWindowBrightness()
         prefs.edit().putString("config", new.json().toString()).apply()
         options = new
         // A remote locale/rotation change must not destroy the socket before its response.
@@ -305,12 +326,16 @@ class LauncherActivity : ComponentActivity() {
 
     internal fun profile(): JSONObject =
         options.json().put("dom", dom.config).put("display", DisplayProfile.export(this))
+            .put("pageRetry", autoReload)
     internal fun applyProfile(raw: JSONObject) {
         val selected = Options.parse(raw)
+        val retry = raw.opt("pageRetry")
+        require(retry == null || retry is Boolean) { "pageRetry" }
         val rules = raw.optJSONObject("dom")
         val screen = raw.optJSONObject("display")
         rules?.let(DomLibrary::validate)
         screen?.let(DisplayProfile::validate)
+        if (retry is Boolean) changeAutoReload(retry)
         rules?.let {
             dom.replace(it)
             engine?.configureDom(dom.config)
@@ -367,7 +392,7 @@ class LauncherActivity : ComponentActivity() {
         window.attributes =
             window.attributes.apply {
                 screenBrightness =
-                    if (mode == "SAFEMODE") -1f else options.brightness / 100f
+                    if (mode == "SAFEMODE" || deviceControls.followsSystemBrightness) -1f else options.brightness / 100f
             }
         window.decorView.systemUiVisibility = if (options.immersive && mode != "SAFEMODE") {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -579,6 +604,7 @@ class LauncherActivity : ComponentActivity() {
                 val json = incoming.options.json()
                 incoming.dom?.let { json.put("dom", it) }
                 incoming.display?.let { json.put("display", it) }
+                incoming.pageRetry?.let { json.put("pageRetry", it) }
                 applyProfile(json)
             },
             command = {
@@ -654,8 +680,10 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         active = true
+        if (!deviceControls.pending && deviceControls.hasBrightnessGrant) {
+            runCatching { deviceControls.recover() }.onFailure { message = it.localizedMessage ?: "WRITE_SETTINGS" }
+        }
         browserVisible = true
-        frozenPage = null
         if (mode !=
             "SAFEMODE"
         ) {
@@ -663,37 +691,22 @@ class LauncherActivity : ComponentActivity() {
         }
         syncEngine()
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("browserWasLoaded", engine != null || needsManualLoad)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onPause() {
         active = false
         stopLan()
         display.pause()
         syncEngine()
-        if (lowMemory) {
-            val v = engine?.view
-            frozenPage = if (v != null && page == Page.WEB && v.width > 0 && v.height > 0) {
-                runCatching {
-                    val scale = minOf(1f, 480f / v.width)
-                    val bmp = android.graphics.Bitmap.createBitmap(
-                        (v.width * scale).toInt().coerceAtLeast(1),
-                        (v.height * scale).toInt().coerceAtLeast(1),
-                        android.graphics.Bitmap.Config.RGB_565
-                    )
-                    val canvas = android.graphics.Canvas(bmp)
-                    canvas.scale(scale, scale)
-                    v.draw(canvas)
-                    bmp
-                }.getOrNull()
-            } else {
-                null
-            }
-            browserVisible = false
-            releaseBrowser()
-        }
         super.onPause()
     }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!active && level >= TRIM_MEMORY_UI_HIDDEN) {
+        if (!active && (level >= TRIM_MEMORY_COMPLETE || (lowMemory && autoReload && level >= TRIM_MEMORY_UI_HIDDEN))) {
+            if (!autoReload && engine != null) needsManualLoad = true
             browserVisible = false
             releaseBrowser()
         }

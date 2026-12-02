@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.UserManager
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -188,13 +190,20 @@ internal class Pin(private val prefs: SharedPreferences) {
     }
 }
 
+internal fun Context.userUnlocked(): Boolean =
+    getSystemService(UserManager::class.java)?.isUserUnlocked == true
+
+internal fun Context.bootNumber(): Int =
+    Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+
 class PanelApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        val prefs = getSharedPreferences("panel", MODE_PRIVATE)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
+                if (!userUnlocked()) return@setDefaultUncaughtExceptionHandler
+                val prefs = getSharedPreferences("panel", MODE_PRIVATE)
                 val now = System.currentTimeMillis()
                 val recent =
                     prefs.getString("crashes", "").orEmpty().split(',').mapNotNull {
@@ -248,6 +257,9 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             return
         }
+        if (!context.userUnlocked()) return
+        runCatching { DeviceControls.restoreConfirmedAfterBoot(context) }
+            .onFailure { android.util.Log.w("PanelBoot", "Backlight recovery failed", it) }
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val selected = context.packageManager.resolveActivity(
             home,

@@ -31,7 +31,7 @@ internal class LanController(
     private val command: (LanAction) -> Unit,
     private val available: () -> Boolean
 ) {
-    data class Profile(val options: Options, val dom: JSONObject?, val display: JSONObject?)
+    data class Profile(val options: Options, val dom: JSONObject?, val display: JSONObject?, val pageRetry: Boolean?)
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -82,8 +82,8 @@ internal class LanController(
             throw LanError("503 Service Unavailable", "panel_busy", error)
         } catch (error: ExecutionException) {
             when (val cause = error.cause) {
-                is LanError -> throw cause
-                is IllegalStateException -> throw LanError("409 Conflict", "action_unavailable")
+                is LanError -> throw LanError(cause.status, cause.code, error)
+                is IllegalStateException -> throw LanError("409 Conflict", "action_unavailable", error)
                 else -> throw error
             }
         }
@@ -111,7 +111,9 @@ internal class LanController(
             require(!data.has("display") || display != null) { "display" }
             dom?.let(::validateDom)
             display?.let(DisplayProfile::validate)
-            return Profile(options, dom, display)
+            val retry = data.opt("pageRetry")
+            require(retry == null || retry is Boolean) { "pageRetry" }
+            return Profile(options, dom, display, retry as? Boolean)
         }
 
         private fun validateDom(dom: JSONObject) {

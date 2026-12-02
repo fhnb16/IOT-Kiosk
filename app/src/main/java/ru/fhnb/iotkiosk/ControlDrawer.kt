@@ -177,7 +177,7 @@ import androidx.compose.ui.unit.dp
                                 Modifier.weight(1f)
                             ) {
                                 a.show(Page.WEB)
-                                a.browser().reload()
+                                a.requestPage()
                             }
                             QuickTile(
                                 R.drawable.ic_panel_assistant,
@@ -206,6 +206,7 @@ import androidx.compose.ui.unit.dp
                                 a.display.black()
                             }
                         }
+                        PageReloadSwitch(a)
                         DestinationRow(
                             R.drawable.ic_panel_apps,
                             a.t("Приложения", "Applications"),

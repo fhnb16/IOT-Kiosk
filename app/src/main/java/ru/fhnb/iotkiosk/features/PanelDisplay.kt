@@ -275,7 +275,7 @@ class PanelDisplay(
     fun assistant() {
         if (!activity.restrictedPanel) {
             activity.startActivity(
-                Intent(activity, AssistantActivity::class.java)
+                AssistantActivity.intentFrom(activity)
             )
         }
     }

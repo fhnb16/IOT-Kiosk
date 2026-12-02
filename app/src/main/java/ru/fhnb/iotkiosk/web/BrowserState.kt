@@ -47,7 +47,7 @@ internal class BrowserState(
     private val pageRetry get() = activity.getSharedPreferences(
         "panel",
         0
-    ).getBoolean("pageRetry", true)
+    ).getBoolean("pageRetry", false)
     private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -144,10 +144,10 @@ internal class BrowserState(
         onEvent(reason)
         show(reason)
         val url = currentUrl ?: return
-        if (recoverable && (crashed || pageRetry) && retryIndex < delays.size) {
+        if (recoverable && pageRetry && retryIndex < delays.size) {
             val delay = if (crashed && retryIndex == 0) 0 else delays[retryIndex]
             retryIndex++
-            schedule(delay) { if (crashed || pageRetry) retry(url) }
+            schedule(delay) { if (pageRetry) retry(url) }
         }
     }
 

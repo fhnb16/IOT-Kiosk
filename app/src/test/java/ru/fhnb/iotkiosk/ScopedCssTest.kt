@@ -7,6 +7,18 @@ import org.junit.Test
 
 class ScopedCssTest {
     @Test
+    fun acceptsUserPositioningRuleWithImportant() {
+        assertEquals(
+            """
+            .home-household-layout-iot__body {
+              top: 0 !important;
+            }
+            """.trimIndent(),
+            ScopedCss.normalize(".home-household-layout-iot__body {top:0 !important; }"),
+        )
+    }
+
+    @Test
     fun normalizesSelectorAndLayoutDeclarations() {
         assertEquals(
             ".card > .row {\n  display: grid;\n  gap: clamp(4px, 2vw, 16px);\n}",

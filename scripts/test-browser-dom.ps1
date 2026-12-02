@@ -10,7 +10,8 @@ $fixture = @'
 <meta charset="utf-8">
 <div id="root">
     <section id="surface" style="min-height:98vh;background:#999">
-        <header id="promo">Promotion</header>
+        <header id="promo" class="home-household-layout-iot__body"
+            style="position:relative;top:17px">Promotion</header>
         <main id="rooms">
             <article class="card"><span class="label">Kitchen</span><strong>23.5 °C</strong></article>
             <article class="card"><span class="label">Hall</span><strong>20 °C</strong></article>
@@ -76,6 +77,11 @@ window.addEventListener("load", async () => {
         const ready = messages.find(value => value.type === "ready");
         check(ready.customCss === (mode !== "legacy"), "CSS capability");
         if (mode !== "legacy") {
+            command({type:"cssPreview", origin:pageOrigin,
+                css:".home-household-layout-iot__body {top:0 !important; }"});
+            check(getComputedStyle(promo).top === "0px", "exact user CSS overrides inline top");
+            command({type:"cssCancel"});
+            check(getComputedStyle(promo).top === "17px", "cancel restores inline top");
             check(getComputedStyle(promo).paddingTop === "14px", "saved scoped CSS");
             command({type:"cssPreview", origin:pageOrigin, css:"#promo { padding: 21px; }"});
             check(getComputedStyle(promo).paddingTop === "21px", "preview CSS");

@@ -17,7 +17,7 @@
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
     </queries>
-    <application android:name=".PanelApplication" android:label="IOT Kiosk" android:icon="@drawable/panel_icon"
+    <application android:name=".PanelApplication" android:label="IOT Kiosk" android:icon="@drawable/panel_icon" android:directBootAware="false"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".LauncherActivity" android:exported="true" android:launchMode="singleTask"
             android:resizeableActivity="true" android:stateNotNeeded="true" android:windowSoftInputMode="adjustResize">
@@ -34,7 +34,7 @@
         <receiver android:name=".UpdateInstallReceiver" android:exported="false"/>
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku"
             android:multiprocess="false" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
-        <service android:name=".features.PanelNavigation" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+        <service android:name=".features.PanelNavigation" android:directBootAware="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/panel_navigation"/>
         </service>

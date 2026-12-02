@@ -6,6 +6,8 @@ import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -567,6 +569,10 @@ internal class FeatureSettings(
     }
 
     @Composable private fun Gestures() {
+        var refresh by remember { mutableIntStateOf(0) }
+        val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            refresh++
+        }
         Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
         Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
         Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
@@ -576,8 +582,16 @@ internal class FeatureSettings(
                 "Hold the droplet for the assistant. Double-tap the pill for a black screen."
             )
         )
+        val connected = PanelNavigation.connected()
+        val recovery = remember(connected, refresh) { PanelNavigation.needsRecovery(a) }
+        if (recovery) {
+            Text(tr(
+                "Служба навигации отключена. Чтобы вернуть системные жесты, включите IOT Kiosk в специальных возможностях.",
+                "Navigation is disabled. To restore system gestures, enable IOT Kiosk in Accessibility."
+            ))
+        }
         OutlinedButton(onClick = {
-            runCatching { a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            runCatching { settings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 .onFailure {
                     a.notice("Системные настройки недоступны", "System settings unavailable")
                 }
@@ -589,6 +603,10 @@ internal class FeatureSettings(
 
     @Composable private fun OtherApps() {
         val status by NavigationBridge.state.collectAsState()
+        var overlaysAllowed by remember { mutableStateOf(Settings.canDrawOverlays(a)) }
+        val overlays = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            overlaysAllowed = Settings.canDrawOverlays(a)
+        }
         val message = when (status) {
             BridgeState.OFF -> tr(
                 "Используется служба специальных возможностей",
@@ -636,11 +654,17 @@ internal class FeatureSettings(
                 )
             )
         }
-        Flag(
+        val outside = Flag(
             "outsideEdges",
             tr("Краевые жесты поверх других приложений", "Edge gestures over other apps"),
             false
         )
+        if (outside && !overlaysAllowed) {
+            Text(tr(
+                "Для выбранных краевых жестов разрешите показ поверх окон.",
+                "Allow display over other apps to use the selected edge gestures."
+            ))
+        }
         Text(
             tr(
                 "Левая зона — назад. Нижняя — домой. Медленный свайп — недавние приложения.",
@@ -654,7 +678,7 @@ internal class FeatureSettings(
                     android.net.Uri.parse("package:" + a.packageName)
                 )
             runCatching {
-                a.startActivity(request)
+                overlays.launch(request)
             }.onFailure {
                 a.notice("Системные настройки недоступны", "System settings unavailable")
             }

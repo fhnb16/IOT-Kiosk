@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -213,16 +212,11 @@ private val day = lightColorScheme(
 
 @Composable private fun BrowserScreen(a: LauncherActivity) {
     Box(Modifier.fillMaxSize()) {
-        val backdrop = a.frozenPage
-        if (!a.browserVisible && backdrop != null) {
-            androidx.compose.foundation.Image(
-                bitmap = backdrop.asImageBitmap(),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
-            )
-        }
-        if (a.browserVisible) {
+        if (a.browserVisible && a.needsManualLoad) {
+            Button(onClick = a::requestPage, modifier = Modifier.align(Alignment.Center)) {
+                Text(a.t("Загрузить страницу", "Load page"))
+            }
+        } else if (a.browserVisible) {
             key(a.mode, a.options.gestures, a.browserGeneration) {
                 AndroidView(factory = {
                     val browser = a.browser()

@@ -24,7 +24,8 @@
     ].join(",");
     const formFields = "input,textarea,select,[contenteditable=true]";
     const styleProperties = new Set((
-        "display visibility opacity color background-color color-scheme font-family font-size " +
+        "display position top right bottom left inset z-index visibility opacity " +
+        "color background-color color-scheme font-family font-size " +
         "font-weight font-style line-height letter-spacing text-align text-decoration " +
         "text-transform white-space word-break overflow-wrap text-overflow " +
         "width height min-width max-width min-height max-height aspect-ratio box-sizing " +
@@ -116,7 +117,7 @@
                 }
                 if (depth !== 0) return "";
                 const plainValue = value.replace(/\s*!\s*important\s*$/i, "").trim();
-                if (!CSS.supports(property, plainValue)) return "";
+                if (plainValue.includes("!") || !CSS.supports(property, plainValue)) return "";
                 declarationsCss.push(property + ":" + value);
             }
             rules.push(":is(" + selector + ")" + excludeProtected + "{" + declarationsCss.join(";") + "}");

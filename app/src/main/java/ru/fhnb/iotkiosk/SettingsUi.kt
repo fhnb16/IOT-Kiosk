@@ -12,7 +12,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,12 +65,17 @@ import org.json.JSONObject
 
 @Composable internal fun Toggle(label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, Modifier.weight(1f))
-        Switch(enabled, onCheckedChange = onChange)
+        Switch(enabled, onCheckedChange = null)
     }
+}
+
+@Composable internal fun PageReloadSwitch(a: LauncherActivity) {
+    Toggle(a.t("Автообновление страницы", "Auto-reload page"), a.autoReload, a::changeAutoReload)
 }
 
 private data class SettingDestination(
@@ -192,6 +199,12 @@ private data class SettingDestination(
             }
 
             "web" -> {
+                PageReloadSwitch(a)
+                DestinationRow(
+                    R.drawable.ic_panel_rules,
+                    a.t("Стили и правила", "Styles and rules"),
+                    a.t("Свой CSS и выбор элементов", "Custom CSS and element picker")
+                ) { a.show(Page.RULES) }
                 OutlinedTextField(url, {
                     url = it
                 }, label = {
@@ -256,19 +269,6 @@ private data class SettingDestination(
                             a.applyOptions(o.copy(uaMode = "custom", customUa = ua))
                         }
                     ) { Text(a.t("Применить User-Agent", "Apply User-Agent")) }
-                }
-                DestinationRow(
-                    R.drawable.ic_panel_rules,
-                    a.t("Стили и правила", "Styles and rules"),
-                    a.t("Свой CSS и выбор элементов", "Custom CSS and element picker")
-                ) {
-                    a.show(Page.RULES)
-                }
-
-                var auto by remember { mutableStateOf(a.prefs.getBoolean("pageRetry", true)) }
-                Toggle(a.t("Повторять загрузку при ошибке", "Retry page after an error"), auto) {
-                    auto = it
-                    a.prefs.edit().putBoolean("pageRetry", it).apply()
                 }
             }
 
@@ -485,20 +485,28 @@ private data class SettingDestination(
     var data by remember { mutableStateOf(a.diagnostics()) }
     val device = a.deviceControls
     var permitted by remember { mutableStateOf(device.hasBrightnessGrant) }
+    androidx.compose.runtime.DisposableEffect(a) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permitted = device.hasBrightnessGrant
+                data = a.diagnostics()
+            }
+        }
+        a.lifecycle.addObserver(observer)
+        onDispose { a.lifecycle.removeObserver(observer) }
+    }
     var level by remember { mutableIntStateOf(a.options.brightness) }
     var reboot by remember { mutableStateOf(false) }
     fun perform(work: () -> Unit) {
         runCatching(work).onFailure { a.say(it.localizedMessage ?: it.javaClass.simpleName) }
     }
     SheetPage(a, a.t("Устройство и права", "Device and permissions")) {
-        SelectionContainer { Text(data) }
-        Action(a.t("Проверить заново", "Check again")) {
-            data = a.diagnostics()
-            permitted =
-                device.hasBrightnessGrant
-        }
         Section(a.t("Подсветка устройства", "System backlight"))
         if (!permitted) {
+            if (device.needsBrightnessPermission) {
+                Text(a.t("Для сохранённой яркости снова разрешите изменение системных настроек",
+                    "Allow system settings changes again to restore the saved brightness"))
+            }
             Action(
                 a.t("Разрешить изменение системной яркости", "Allow system brightness changes")
             ) {
@@ -523,6 +531,12 @@ private data class SettingDestination(
             Section("Device Owner")
             Action(a.t("Перезагрузить устройство", "Restart device")) { reboot = true }
         }
+        var details by remember { mutableStateOf(false) }
+        Action(if (details) a.t("Скрыть диагностику", "Hide diagnostics") else a.t("Показать диагностику", "Show diagnostics")) {
+            details = !details
+            if (details) data = a.diagnostics()
+        }
+        if (details) SelectionContainer { Text(data) }
     }
     if (reboot) {
         AlertDialog(

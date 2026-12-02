@@ -11,12 +11,18 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,26 +30,33 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
 import ru.fhnb.iotkiosk.Options
 import ru.fhnb.iotkiosk.PanelTheme
@@ -51,6 +64,15 @@ import ru.fhnb.iotkiosk.web.PanelBrowser
 
 internal fun assistantHeightPx(available: Int, percent: Int): Int =
     (available.coerceAtLeast(0) * (percent.coerceIn(30, 90) / 100f)).roundToInt()
+
+internal data class SheetBounds(val top: Int, val bottom: Int) {
+    val height: Int get() = bottom - top
+}
+
+internal fun assistantBoundsPx(safeTop: Int, safeBottom: Int, percent: Int): SheetBounds {
+    val bottom = safeBottom.coerceAtLeast(safeTop)
+    return SheetBounds(bottom - assistantHeightPx(bottom - safeTop, percent), bottom)
+}
 
 class AssistantActivity : ComponentActivity() {
     private val timeout = Handler(Looper.getMainLooper())
@@ -87,9 +109,7 @@ class AssistantActivity : ComponentActivity() {
             finish()
             return
         }
-        // The Activity itself must remain see-through, including while the sheet animates out.
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        prepareWindow()
         timeoutSeconds = panelPrefs.getInt("assistTimeout", 60).coerceIn(5, 600)
         val percent = panelPrefs.getInt("assistHeight", 55)
         val engine = PanelBrowser(this) {}
@@ -111,29 +131,83 @@ class AssistantActivity : ComponentActivity() {
         }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @Suppress("DEPRECATION")
+    private fun prepareWindow() {
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION or
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+        )
+        window.setDimAmount(0f)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val decor = window.decorView
+        if (intent.hasExtra(BAR_FLAGS)) {
+            val source = intent.getIntExtra(BAR_FLAGS, 0) and BAR_MASK
+            decor.systemUiVisibility = (decor.systemUiVisibility and BAR_MASK.inv()) or source
+        }
+    }
+
     @Composable
     private fun Sheet(engine: PanelBrowser, percent: Int) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val pixels = assistantHeightPx(constraints.maxHeight, percent)
-            val height = with(LocalDensity.current) { pixels.toDp() }
-            ModalBottomSheet(
-                onDismissRequest = ::finish,
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                modifier = Modifier.fillMaxWidth().height(height),
-                sheetMaxWidth = Dp.Unspecified,
-                dragHandle = null,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+        BackHandler(onBack = ::finish)
+        BoxWithConstraints(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()
+        ) {
+            val bounds = assistantBoundsPx(0, constraints.maxHeight, percent)
+            val density = LocalDensity.current
+            var drag by remember(bounds) { mutableFloatStateOf(0f) }
+            val threshold = with(density) { 40.dp.toPx() }.coerceAtMost(bounds.height * .35f)
+            val dismissHandle = Modifier.pointerInput(bounds, threshold) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, delta ->
+                        change.consume()
+                        drag = (drag + delta).coerceIn(0f, bounds.height.toFloat())
+                    },
+                    onDragEnd = { if (drag >= threshold && drag > 0) finish() else drag = 0f },
+                    onDragCancel = { drag = 0f }
+                )
+            }
+            // Limit dimming and outside hit testing to the exposed app content above the sheet.
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .height(with(density) { (bounds.top + drag.roundToInt()).toDp() })
+                    .background(ComposeColor.Black.copy(alpha = .30f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = words("Закрыть", "Close"),
+                        onClick = ::finish
+                    )
+            )
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height(with(density) { bounds.height.toDp() })
+                    .offset { IntOffset(0, drag.roundToInt()) },
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = MaterialTheme.colorScheme.surface
             ) {
-                Content(engine, Modifier.fillMaxSize(), handle = true)
+                Content(engine, Modifier.fillMaxSize(), handle = true, header = dismissHandle)
             }
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Content(engine: PanelBrowser, modifier: Modifier, handle: Boolean = false) {
+    private fun Content(
+        engine: PanelBrowser,
+        modifier: Modifier,
+        handle: Boolean = false,
+        header: Modifier = Modifier
+    ) {
         Column(
             modifier.pointerInput(Unit) {
                 awaitEachGesture {
@@ -142,21 +216,23 @@ class AssistantActivity : ComponentActivity() {
                 }
             }
         ) {
-            if (handle) {
-                BottomSheetDefaults.DragHandle(
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    words("Ассистент", "Assistant"),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                TextButton(onClick = ::finish) { Text(words("Закрыть", "Close")) }
+            Column(header.fillMaxWidth()) {
+                if (handle) {
+                    BottomSheetDefaults.DragHandle(
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        words("Ассистент", "Assistant"),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TextButton(onClick = ::finish) { Text(words("Закрыть", "Close")) }
+                }
             }
             AndroidView(factory = { engine.view }, modifier = Modifier.fillMaxWidth().weight(1f))
         }
@@ -192,6 +268,19 @@ class AssistantActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val BAR_FLAGS = "panel.barFlags"
+
+        @Suppress("DEPRECATION")
+        private const val BAR_MASK = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
+        @Suppress("DEPRECATION")
+        internal fun intentFrom(activity: Activity): Intent =
+            Intent(activity, AssistantActivity::class.java)
+                .putExtra(BAR_FLAGS, activity.window.decorView.systemUiVisibility and BAR_MASK)
+
         internal fun role(activity: Activity) {
             val request = if (Build.VERSION.SDK_INT >= 29) {
                 val roles = activity.getSystemService(RoleManager::class.java)
