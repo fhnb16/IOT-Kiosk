@@ -6,28 +6,25 @@ import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.provider.Settings
-import android.view.WindowManager
-import androidx.activity.ComponentDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -55,113 +52,60 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import ru.fhnb.iotkiosk.PanelTheme
 
 internal class FeatureSettings(
     private val a: Activity,
     private val photos: PhotoSelection,
     private val tiles: () -> List<DisplayTile>,
-    private val onChange: () -> Unit,
-    private val onClosed: () -> Unit
+    private val onChange: () -> Unit
 ) {
-    private var dialog: ComponentDialog? = null
     private val p = a.panelPrefs
     private fun tr(ru: String, en: String) = a.words(ru, en)
 
-    fun close() {
-        dialog?.dismiss()
-    }
-    fun show() {
-        if (dialog?.isShowing == true) return
-        val window = ComponentDialog(a, android.R.style.Theme_Material_Dialog_NoActionBar)
-        dialog = window
-        val surface = ComposeView(window.context)
-        window.setContentView(surface)
-        window.setOnDismissListener {
-            dialog = null
-            onClosed()
-        }
-        surface.setContent {
-            val parent = ru.fhnb.iotkiosk.Options.read(a.getSharedPreferences("panel", 0))
-            PanelTheme(parent.theme) {
-                var tab by remember { mutableIntStateOf(0) }
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).imePadding()) {
-                        Row(
-                            Modifier.heightIn(min = 56.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                tr("Настройки панели", "Panel settings"),
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            TextButton(onClick = ::close) { Text(tr("Готово", "Done")) }
-                        }
-                        val names =
-                            listOf(
-                                tr("Экран", "Screen"),
-                                tr("Заставка", "Saver"),
-                                tr("Погода", "Weather"),
-                                tr("Жесты", "Gestures"),
-                                tr("Ассистент", "Assistant")
-                            )
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            names.forEachIndexed { index, name ->
-                                FilterChip(
-                                    tab == index,
-                                    modifier = Modifier.heightIn(
-                                        min = 48.dp
-                                    ),
-                                    onClick = {
-                                        tab =
-                                            index
-                                    },
-                                    label = { Text(name) }
-                                )
-                            }
-                        }
-                        key(tab) {
-                            Column(
-                                Modifier.verticalScroll(
-                                    rememberScrollState()
-                                ).fillMaxWidth().padding(vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                when (tab) {
-                                    0 -> Screen()
-                                    1 -> Saver()
-                                    2 -> WeatherOptions()
-                                    3 -> Gestures()
-                                    else -> Assistant()
-                                }
-                            }
-                        }
-                    }
+    @Composable fun Content(section: String) {
+        key(section) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (section) {
+                    "screen" -> Screen()
+                    "saver" -> Saver()
+                    "weather" -> WeatherOptions()
+                    "gestures" -> Gestures()
+                    "assistant" -> Assistant()
                 }
             }
         }
-        window.show()
-        window.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT
-        )
-        window.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
-    @Composable private fun Flag(key: String, title: String, default: Boolean) {
+    @Composable private fun Flag(key: String, title: String, default: Boolean): Boolean {
         var checked by remember { mutableStateOf(p.getBoolean(key, default)) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f))
-            Switch(checked, onCheckedChange = {
+        ListItem(
+            headlineContent = { Text(title) },
+            trailingContent = { Switch(checked, onCheckedChange = null) },
+            modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch) {
                 checked = it
                 p.edit().putBoolean(key, it).apply()
                 onChange()
-            })
-        }
+            }
+        )
+        return checked
+    }
+
+    @Composable private fun OptionRow(
+        title: String,
+        selected: Boolean,
+        enabled: Boolean = true,
+        choose: () -> Unit
+    ) {
+        ListItem(
+            headlineContent = { Text(title) },
+            leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
+            modifier = Modifier.fillMaxWidth().selectable(
+                selected,
+                enabled,
+                Role.RadioButton,
+                choose
+            )
+        )
     }
 
     @Composable private fun Field(
@@ -219,27 +163,28 @@ internal class FeatureSettings(
                 it
         }, number = true)
         Flag("idleBlack", tr("Чёрный экран при бездействии", "Black screen when idle"), false)
-        Flag("night", tr("Чёрный экран по расписанию", "Scheduled black screen"), false)
-        Field(tr("Начало, ЧЧ:ММ", "Start, HH:MM"), start, { start = it })
-        Field(tr("Конец, ЧЧ:ММ", "End, HH:MM"), end, { end = it })
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DayOfWeek.values().forEachIndexed { i, d ->
-                val bit = 1 shl i
-                FilterChip(
-                    days and bit != 0,
-                    onClick = { days = days xor bit },
-                    label = {
-                        Text(
-                            d.getDisplayName(
-                                TextStyle.SHORT,
-                                Locale.forLanguageTag(a.panelLanguage())
+        if (Flag("night", tr("Чёрный экран по расписанию", "Scheduled black screen"), false)) {
+            Field(tr("Начало, ЧЧ:ММ", "Start, HH:MM"), start, { start = it })
+            Field(tr("Конец, ЧЧ:ММ", "End, HH:MM"), end, { end = it })
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DayOfWeek.values().forEachIndexed { i, d ->
+                    val bit = 1 shl i
+                    FilterChip(
+                        days and bit != 0,
+                        onClick = { days = days xor bit },
+                        label = {
+                            Text(
+                                d.getDisplayName(
+                                    TextStyle.SHORT,
+                                    Locale.forLanguageTag(a.panelLanguage())
+                                )
                             )
-                        )
-                    }
-                )
+                        }
+                    )
+                }
             }
         }
         Field(tr("Пробуждение, с • 5–600", "Wake duration, s • 5–600"), wake, {
@@ -426,14 +371,16 @@ internal class FeatureSettings(
                 tr("Оформление блока", "Block appearance"),
                 style = MaterialTheme.typography.titleMedium
             )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            var choosing by remember { mutableStateOf(false) }
+            TextButton(onClick = { choosing = !choosing }) {
+                Text(tr(block.labelRu, block.labelEn))
+            }
+            if (choosing) {
                 for (choice in SaverBlock.values()) {
-                    FilterChip(block == choice, onClick = {
+                    OptionRow(tr(choice.labelRu, choice.labelEn), choice == block) {
                         block = choice
-                    }, label = { Text(tr(choice.labelRu, choice.labelEn)) })
+                        choosing = false
+                    }
                 }
             }
             key(block, previewVersion) { BlockOptions(block) { previewVersion++ } }
@@ -486,23 +433,20 @@ internal class FeatureSettings(
         var busy by remember { mutableStateOf(false) }
         var note by remember { mutableStateOf("") }
         val jobs = rememberCoroutineScope()
-        WeatherSource.values().forEach { provider ->
-            FilterChip(source == provider, enabled = !busy, onClick = {
+        for (provider in WeatherSource.values()) {
+            val label = if (provider ==
+                WeatherSource.NONE
+            ) {
+                tr("Выключена", "Off")
+            } else {
+                provider.title
+            }
+            OptionRow(label, provider == source, enabled = !busy) {
                 source = provider
                 apiKey = ""
                 results = emptyList()
                 note = ""
-            }, label = {
-                Text(
-                    if (provider ==
-                        WeatherSource.NONE
-                    ) {
-                        tr("Погода выключена", "Weather off")
-                    } else {
-                        provider.title
-                    }
-                )
-            })
+            }
         }
         if (source != WeatherSource.NONE) {
             if (source != WeatherSource.OPEN_METEO) {
@@ -732,9 +676,7 @@ internal class FeatureSettings(
         var component by remember { mutableStateOf(p.getString("assistApp", "").orEmpty()) }
         var picking by remember { mutableStateOf(false) }
         for ((key, name) in modes) {
-            FilterChip(mode == key, onClick = {
-                mode = key
-            }, label = { Text(name) })
+            OptionRow(name, mode == key) { mode = key }
         }
         if (mode == "app") {
             if (component.isNotBlank()) Text(component)

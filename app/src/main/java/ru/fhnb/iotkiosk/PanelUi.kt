@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -117,7 +119,7 @@ private val day = lightColorScheme(
                     when (a.page) {
                         Page.WEB -> BrowserScreen(a)
 
-                        Page.HOME -> HomeScreen(a)
+                        Page.HOME -> LauncherHome(a)
 
                         Page.APPS -> AppLibrary(a)
 
@@ -158,7 +160,7 @@ private val day = lightColorScheme(
                             }
                         }
                     }
-                    if (a.drawer && a.mode != "KIOSK") Drawer(a)
+                    if (a.mode != "KIOSK") ControlDrawer(a)
                 }
             }
             PanelDialogs(a)
@@ -169,6 +171,8 @@ private val day = lightColorScheme(
                     a.display.back() -> Unit
 
                     a.drawer -> a.drawer = false
+
+                    a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() -> a.settingsSection = ""
 
                     a.mode == "SAFEMODE" -> Unit
 
@@ -195,60 +199,35 @@ private val day = lightColorScheme(
 
 @Composable private fun BrowserScreen(a: LauncherActivity) {
     Box(Modifier.fillMaxSize()) {
-        if (a.browserVisible) {
-            key(a.mode, a.options.gestures, a.browserGeneration) {
-                AndroidView(factory = {
-                    val browser = a.browser()
-                    (browser.view.parent as? ViewGroup)?.removeView(browser.view)
-                    FrameLayout(it).apply {
-                        addView(browser.view, FrameLayout.LayoutParams(-1, -1))
-                        if (a.mode != "KIOSK" && a.options.gestures) {
-                            addView(
-                                PanelControls(
-                                    a,
-                                    { a.drawer = true },
-                                    {
-                                        if (!browser.back()) {
-                                            a.drawer =
-                                                true
-                                        }
-                                    },
-                                    {
-                                        a.show(
-                                            if (a.mode ==
-                                                "LAUNCHER"
-                                            ) {
-                                                Page.HOME
-                                            } else {
-                                                Page.WEB
-                                            }
-                                        )
-                                    },
-                                    { a.display.assistant() },
-                                    { a.display.black() }
-                                ).view
-                            )
-                        }
-                    }
-                }, modifier = Modifier.fillMaxSize())
-            }
+        val backdrop = a.frozenPage
+        if (!a.browserVisible && backdrop != null) {
+            androidx.compose.foundation.Image(
+                bitmap = backdrop.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+            )
         }
-        if (a.mode != "KIOSK") {
-            Surface(
-                onClick = {
-                    a.drawer = true
-                },
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
-                tonalElevation = 4.dp
-            ) {
-                Text(
-                    a.t("Управление", "Controls"),
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+        if (a.browserVisible) key(a.mode, a.options.gestures, a.browserGeneration) {
+            AndroidView(factory = {
+                val browser = a.browser()
+                (browser.view.parent as? ViewGroup)?.removeView(browser.view)
+                if (a.mode != "KIOSK" && a.options.gestures) {
+                    PanelControls(
+                        a, { a.drawer = true }, { if (!browser.back()) a.drawer = true },
+                        { a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB) },
+                        { a.display.assistant() }, { a.display.black() }
+                    ).host(browser.view)
+                } else {
+                    FrameLayout(it).apply { addView(browser.view) }
+                }
+            }, modifier = Modifier.fillMaxSize())
+        }
+        if (a.mode != "KIOSK" && a.browserVisible) {
+            androidx.compose.material3.FilledTonalIconButton(
+                onClick = { a.drawer = true },
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
+            ) { PanelIcon(R.drawable.ic_panel_controls, a.t("Управление", "Controls")) }
         }
     }
 }
@@ -288,213 +267,32 @@ private val day = lightColorScheme(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable internal fun SheetPage(
     a: LauncherActivity,
     title: String,
     back: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (back) {
-            TextButton(onClick = {
-                if (a.page in
-                    listOf(Page.RULES, Page.DIAGNOSTICS)
-                ) {
-                    a.show(Page.SETTINGS)
-                } else {
-                    a.show(
-                        if (a.mode ==
-                            "LAUNCHER"
-                        ) {
-                            Page.HOME
-                        } else {
-                            Page.WEB
-                        }
-                    )
-                }
-            }) {
-                Text(a.t("‹  Назад", "‹  Back"))
-            }
-        }
-        Title(title)
-        content()
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable private fun HomeScreen(a: LauncherActivity) {
-    SheetPage(a, a.t("Дом", "Home"), false) {
-        val color = MaterialTheme.colorScheme.primary.toArgb()
-        val secondary = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
-        Surface(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                AndroidView(
-                    factory = {
-                        TextClock(it).apply {
-                            textSize = 16f
-                            format24Hour =
-                                "EEEE, d MMMM"
-                            format12Hour = format24Hour
-                        }
-                    },
-                    update = { it.setTextColor(secondary) }
-                )
-                AndroidView(
-                    factory = {
-                        TextClock(it).apply {
-                            textSize = 64f
-                            fontFeatureSettings = "tnum"
-                            format24Hour =
-                                "HH:mm"
-                            format12Hour = "h:mm a"
-                        }
-                    },
-                    update = { it.setTextColor(color) }
-                )
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    android.net.Uri.parse(a.options.url).host.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        a.show(Page.WEB)
-                    },
-                    shape = RoundedCornerShape(
-                        8.dp
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Text(a.t("Открыть веб-панель", "Open web panel"))
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { a.show(Page.APPS) }) { Text(a.t("Приложения", "Apps")) }
-            OutlinedButton(onClick = { a.drawer = true }) { Text(a.t("Управление", "Controls")) }
-        }
-        a.apps.filter {
-            it.component.flattenToString() in a.favorites
-        }.forEach { app -> Action(app.label) { a.launchApp(app) } }
-        a.options.shortcuts.forEach { url ->
-            Action(url) {
-                a.show(Page.WEB)
-                a.browser().load(url)
-            }
-        }
-        a.dom.tiles().forEach { tile -> Text(tile.name + "   " + tile.value, maxLines = 2) }
-    }
-}
-
-@Composable private fun Drawer(a: LauncherActivity) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)).clickable {
-                a.drawer =
-                    false
-            }
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.material3.TopAppBar(
+            title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+            navigationIcon = {
+                if (back) androidx.compose.material3.IconButton(onClick = {
+                    when {
+                        a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() -> a.settingsSection = ""
+                        a.page in listOf(Page.RULES, Page.DIAGNOSTICS) -> a.show(Page.SETTINGS)
+                        else -> a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
+                    }
+                }) { PanelIcon(R.drawable.ic_panel_back, a.t("Назад", "Back")) }
+            },
+            windowInsets = WindowInsets(0, 0, 0, 0)
         )
-        Surface(
-            Modifier.align(
-                Alignment.CenterEnd
-            ).fillMaxHeight().width(
-                (maxWidth * .82f).coerceIn(minOf(245.dp, maxWidth), minOf(420.dp, maxWidth))
-            ),
-            shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
-        ) {
+        key(a.page, a.settingsSection) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Title(a.t("Панель", "Panel"))
-                    TextButton(onClick = { a.drawer = false }) { Text("×", fontSize = 24.sp) }
-                }
-                Text(
-                    "${a.mode}   ·   ${BuildConfig.FLAVOR}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Adjust(a.t("Яркость", "Brightness"), a.options.brightness, 1..100) {
-                    a.applyOptions(a.options.copy(brightness = it))
-                }
-                val max = a.audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                var volume by remember {
-                    mutableIntStateOf(a.audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-                }
-                if (!a.audio.isVolumeFixed &&
-                    max > 0
-                ) {
-                    Adjust(a.t("Громкость", "Volume"), volume, 0..max) {
-                        runCatching {
-                            a.audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0)
-                            volume = it
-                        }.onFailure { a.say(it.javaClass.simpleName) }
-                    }
-                }
-                Action(a.t("Обновить страницу", "Reload page")) {
-                    a.show(Page.WEB)
-                    a.browser().reload()
-                }
-                Action(a.t("Заставка", "Screensaver")) {
-                    a.drawer = false
-                    a.display.saver()
-                }
-                Action(a.t("Погасить экран", "Dim screen")) {
-                    a.drawer = false
-                    a.display.black()
-                }
-                Action(a.t("Приложения", "Applications")) { a.show(Page.APPS) }
-                a.presetList().keys().asSequence().sorted().forEach { name ->
-                    Action(name) {
-                        a.gate {
-                            runCatching {
-                                a.usePreset(name)
-                                a.show(Page.WEB)
-                            }.onFailure { a.say(it.javaClass.simpleName) }
-                        }
-                    }
-                }
-                a.options.shortcuts.forEach { url ->
-                    Action(url) {
-                        a.show(Page.WEB)
-                        a.browser().load(url)
-                    }
-                }
-                Action(a.t("Ассистент", "Assistant")) {
-                    a.drawer = false
-                    a.display.assistant()
-                }
-                Action(a.t("Меню питания", "Power menu")) { a.powerMenu() }
-                Action(a.t("Настройки Wi-Fi", "Wi-Fi settings")) {
-                    a.system(Settings.ACTION_WIFI_SETTINGS)
-                }
-                Button(onClick = {
-                    a.gate { a.show(Page.SETTINGS) }
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(a.t("Все настройки", "All settings"))
-                }
-                if (a.message.isNotBlank()) {
-                    Text(
-                        a.message,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
+            ) { content(); Spacer(Modifier.height(24.dp)) }
         }
     }
 }

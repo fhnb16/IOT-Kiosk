@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -106,12 +107,24 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     }
 
     private fun add(c: Context, gravity: Int, width: Int, height: Int, back: Boolean) {
-        val target = View(c)
-        target.contentDescription = if (back) c.words("Назад", "Back") else c.words("Домой", "Home")
-        target.background = GradientDrawable().apply {
-            setColor(0x60818883)
-            cornerRadius = c.dp(8).toFloat()
+        val target = FrameLayout(c)
+        val cue = GestureCue(c, compact = true)
+        val stripe = View(c).apply {
+            background = GradientDrawable().apply {
+                setColor(0xa6c2cfc8.toInt())
+                cornerRadius = c.dp(4).toFloat()
+            }
         }
+        target.addView(
+            stripe,
+            FrameLayout.LayoutParams(
+                c.dp(if (back) 4 else 48),
+                c.dp(if (back) 40 else 4),
+                Gravity.CENTER
+            )
+        )
+        target.addView(cue, FrameLayout.LayoutParams(-1, -1))
+        target.contentDescription = if (back) c.words("Назад", "Back") else c.words("Домой", "Home")
         val wm = c.getSystemService(WindowManager::class.java)
         val params = WindowManager.LayoutParams(
             c.dp(width),
@@ -122,7 +135,7 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             PixelFormat.TRANSLUCENT
         ).apply {
             this.gravity = gravity
-            alpha = .40f
+            alpha = .75f
             title = if (back) "IOT Kiosk · Back" else "IOT Kiosk · Home"
         }
         fun dispatch(action: Int) {
@@ -156,15 +169,26 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
                     x = event.rawX
                     y = event.rawY
                     moved = false
+                    cue.begin(if (back) SwipeDirection.RIGHT else SwipeDirection.UP)
                 }
 
-                MotionEvent.ACTION_MOVE -> if (abs(event.rawX - x) > threshold / 2 ||
-                    abs(event.rawY - y) > threshold / 2
-                ) {
-                    moved = true
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - x
+                    val dy = event.rawY - y
+                    if (abs(dx) > threshold / 2 || abs(dy) > threshold / 2) moved = true
+                    val direction = when {
+                        back -> SwipeDirection.RIGHT
+                        abs(dx) <= abs(dy) -> SwipeDirection.UP
+                        dx > 0 -> SwipeDirection.RIGHT
+                        else -> SwipeDirection.LEFT
+                    }
+                    cue.move(direction, swipeProgress(dx, dy, direction, threshold))
                 }
+
+                MotionEvent.ACTION_CANCEL -> cue.finishGesture()
 
                 MotionEvent.ACTION_UP -> {
+                    cue.finishGesture()
                     val dx = event.rawX - x
                     val up = y - event.rawY
                     if (back) {

@@ -18,6 +18,8 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import java.time.Duration
 import java.time.ZonedDateTime
 
@@ -79,11 +81,6 @@ class PanelDisplay(
         { tiles() },
         onChange = {
             readConfig()
-            schedule()
-        },
-        onClosed = {
-            editing = false
-            lastTouch = SystemClock.uptimeMillis()
             schedule()
         }
     )
@@ -242,7 +239,6 @@ class PanelDisplay(
 
     fun release() {
         pause()
-        editor.close()
         photos.release()
     }
 
@@ -259,14 +255,21 @@ class PanelDisplay(
         coverScreen(false)
     }
 
-    fun settings() {
+    @Composable fun SettingsContent(section: String) {
         if (activity.restrictedPanel) return
-        uncover()
-        manualNight = false
-        editing = true
-        clearShift()
-        handler.removeCallbacks(timers)
-        editor.show()
+        DisposableEffect(this) {
+            editing = true
+            uncover()
+            manualNight = false
+            clearShift()
+            handler.removeCallbacks(timers)
+            onDispose {
+                editing = false
+                lastTouch = SystemClock.uptimeMillis()
+                schedule()
+            }
+        }
+        editor.Content(section)
     }
 
     fun assistant() {

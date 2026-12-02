@@ -6,9 +6,8 @@ style:
     severity: warning
   ReturnCount:
     severity: warning
+  ThrowsCount:
+    severity: warning
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
-exceptions:
-  ThrowsCount:
-    severity: warning

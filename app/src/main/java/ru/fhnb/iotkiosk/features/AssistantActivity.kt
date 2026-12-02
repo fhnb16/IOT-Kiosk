@@ -1,4 +1,4 @@
-package ru.fhnb.iotkiosk.features
+﻿package ru.fhnb.iotkiosk.features
 
 import android.app.Activity
 import android.app.role.RoleManager
@@ -6,54 +6,72 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import kotlin.math.abs
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
+import ru.fhnb.iotkiosk.Options
+import ru.fhnb.iotkiosk.PanelTheme
 import ru.fhnb.iotkiosk.web.PanelBrowser
 
-class AssistantActivity : Activity() {
+internal fun assistantHeightPx(available: Int, percent: Int): Int =
+    (available.coerceAtLeast(0) * (percent.coerceIn(30, 90) / 100f)).roundToInt()
+
+class AssistantActivity : ComponentActivity() {
     private val timeout = Handler(Looper.getMainLooper())
     private var browser: PanelBrowser? = null
     private var timeoutSeconds = 60
     private val close = Runnable { finish() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val mode = panelPrefs.getString("assistMode", "modal")
-        val modal = mode == "modal"
-        setTheme(
-            if (modal) {
-                android.R.style.Theme_Material_Dialog_NoActionBar
-            } else {
-                android.R.style.Theme_Material_NoActionBar
-            }
-        )
         super.onCreate(savedInstanceState)
         if (restrictedPanel) {
             finish()
             return
         }
+        val mode = panelPrefs.getString("assistMode", "modal")
         if (mode == "app") {
             val component = panelPrefs.getString(
                 "assistApp",
                 null
             )?.let(ComponentName::unflattenFromString)
             if (component == null || component.packageName == packageName ||
-                runCatching {
-                    startActivity(Intent.makeMainActivity(component))
-                    true
-                }.getOrDefault(false) ==
-                false
+                runCatching { startActivity(Intent.makeMainActivity(component)) }.isFailure
             ) {
                 notice(
                     "Выберите приложение ассистента в настройках панели",
@@ -69,75 +87,79 @@ class AssistantActivity : Activity() {
             finish()
             return
         }
+        // The Activity itself must remain see-through, including while the sheet animates out.
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         timeoutSeconds = panelPrefs.getInt("assistTimeout", 60).coerceIn(5, 600)
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(0xff212523.toInt())
-                cornerRadius = if (modal) dp(20).toFloat() else 0f
-            }
-            clipToOutline = true
-        }
-        val bar = FrameLayout(this)
-        val handle = View(this).apply {
-            background =
-                GradientDrawable().apply {
-                    setColor(0xffb7bfbb.toInt())
-                    cornerRadius =
-                        dp(2).toFloat()
-                }
-        }
-        bar.addView(handle, FrameLayout.LayoutParams(dp(56), dp(4), Gravity.CENTER))
-        val closeButton = TextView(this).apply {
-            text = "×"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            contentDescription = words("Закрыть", "Close")
-            setOnClickListener { finish() }
-        }
-        bar.addView(closeButton, FrameLayout.LayoutParams(dp(48), -1, Gravity.END))
-        var y = 0f
-        var x = 0f
-        bar.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    x = e.rawX
-                    y = e.rawY
-                }
-
-                MotionEvent.ACTION_UP -> if (e.rawY - y > dp(28) &&
-                    e.rawY - y > abs(e.rawX - x)
-                ) {
-                    finish()
-                }
-            }
-            true
-        }
-        wrap.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
+        val percent = panelPrefs.getInt("assistHeight", 55)
         val engine = PanelBrowser(this) {}
         browser = engine
         engine.setAllowedOrigins(setOf(url))
-        wrap.addView(engine.view, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(wrap)
-        if (modal) {
-            val fraction = panelPrefs.getInt("assistHeight", 55).coerceIn(30, 90) / 100f
-            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window.setGravity(Gravity.BOTTOM)
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.setDimAmount(.55f)
-            @Suppress("DEPRECATION")
-            val height = if (Build.VERSION.SDK_INT >=
-                30
-            ) {
-                windowManager.currentWindowMetrics.bounds.height()
-            } else {
-                resources.displayMetrics.heightPixels
-            }
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, (height * fraction).toInt())
-            setFinishOnTouchOutside(true)
-        }
         engine.load(url)
+        val theme = Options.read(getSharedPreferences("panel", 0)).theme
+        setContent {
+            PanelTheme(theme) {
+                if (mode == "full") {
+                    BackHandler(onBack = ::finish)
+                    Surface(Modifier.fillMaxSize()) {
+                        Content(engine, Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
+                    }
+                } else {
+                    Sheet(engine, percent)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Sheet(engine: PanelBrowser, percent: Int) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            val pixels = assistantHeightPx(constraints.maxHeight, percent)
+            val height = with(LocalDensity.current) { pixels.toDp() }
+            ModalBottomSheet(
+                onDismissRequest = ::finish,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                modifier = Modifier.fillMaxWidth().height(height),
+                sheetMaxWidth = Dp.Unspecified,
+                dragHandle = null,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+            ) {
+                Content(engine, Modifier.fillMaxSize(), handle = true)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Content(engine: PanelBrowser, modifier: Modifier, handle: Boolean = false) {
+        Column(
+            modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    onUserInteraction()
+                }
+            }
+        ) {
+            if (handle) {
+                BottomSheetDefaults.DragHandle(
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    words("Ассистент", "Assistant"),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = ::finish) { Text(words("Закрыть", "Close")) }
+            }
+            AndroidView(factory = { engine.view }, modifier = Modifier.fillMaxWidth().weight(1f))
+        }
     }
 
     override fun onUserInteraction() {
@@ -145,6 +167,7 @@ class AssistantActivity : Activity() {
         timeout.removeCallbacks(close)
         timeout.postDelayed(close, timeoutSeconds * 1000L)
     }
+
     override fun onResume() {
         super.onResume()
         if (restrictedPanel) {
@@ -154,16 +177,17 @@ class AssistantActivity : Activity() {
         browser?.resume()
         onUserInteraction()
     }
+
     override fun onPause() {
         timeout.removeCallbacks(close)
         browser?.pause()
         super.onPause()
     }
+
     override fun onDestroy() {
         timeout.removeCallbacksAndMessages(null)
         browser?.release()
-        browser =
-            null
+        browser = null
         super.onDestroy()
     }
 

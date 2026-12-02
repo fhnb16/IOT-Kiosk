@@ -1,4 +1,4 @@
-package ru.fhnb.iotkiosk.features
+﻿package ru.fhnb.iotkiosk.features
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
@@ -21,7 +21,135 @@ class PanelControls(
     private val onAssistant: () -> Unit,
     private val onBlack: () -> Unit
 ) {
-    val view = FrameLayout(activity)
+    private val controls = FrameLayout(activity)
+    private val cue = GestureCue(activity)
+    private val cueSize = activity.dp(48)
+    private val edgeWidth = activity.dp(16)
+    private var startX = 0f
+    private var startY = 0f
+    private var candidate: SwipeDirection? = null
+    private var intercepted = false
+    private var fingers = 1
+    private var edgeEnabled = true
+
+    private val surface = object : FrameLayout(activity) {
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.x
+                    startY = e.y
+                    intercepted = false
+                    fingers = 1
+                    candidate = if (edgeEnabled && !onControl(e.x, e.y)) edgeAt(e.x, e.y) else null
+                    candidate?.let { showCue(it, e.x, e.y) }
+                }
+
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    fingers = maxOf(fingers, e.pointerCount)
+                    if (candidate != SwipeDirection.DOWN && !intercepted) resetCandidate()
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    val owned = intercepted
+                    resetCandidate()
+                    if (owned) return true
+                }
+            }
+            val direction = candidate ?: return super.dispatchTouchEvent(e)
+            val dx = e.x - startX
+            val dy = e.y - startY
+            val progress = swipeProgress(dx, dy, direction, threshold)
+            if (e.actionMasked == MotionEvent.ACTION_MOVE ||
+                e.actionMasked == MotionEvent.ACTION_UP
+            ) {
+                cue.move(direction, progress)
+                val along = dx * direction.dx + dy * direction.dy
+                val cross = dx * direction.dy - dy * direction.dx
+                if (!intercepted && (abs(cross) > slop || abs(along) > slop)) {
+                    if (progress == 0f) {
+                        resetCandidate()
+                        return super.dispatchTouchEvent(e)
+                    }
+                    val original = e.action
+                    e.action = MotionEvent.ACTION_CANCEL
+                    try {
+                        super.dispatchTouchEvent(e)
+                    } finally {
+                        e.action = original
+                    }
+                    intercepted = true
+                }
+            }
+            val owned = intercepted
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                val count = fingers
+                resetCandidate()
+                if (owned && progress >= 1f) {
+                    when (direction) {
+                        SwipeDirection.RIGHT -> onBack()
+
+                        SwipeDirection.LEFT -> onDrawer()
+
+                        SwipeDirection.DOWN -> global(
+                            if (count > 1) {
+                                AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+                            } else {
+                                AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                            }
+                        )
+
+                        SwipeDirection.UP -> Unit
+                    }
+                }
+            }
+            return owned || super.dispatchTouchEvent(e)
+        }
+    }
+
+    /** Browser and controls share dispatch so a vertical edge scroll reaches the original target. */
+    fun host(browser: View): FrameLayout {
+        (browser.parent as? android.view.ViewGroup)?.removeView(browser)
+        surface.addView(browser, 0, FrameLayout.LayoutParams(-1, -1))
+        return surface
+    }
+    val view: FrameLayout get() = surface
+
+    private fun edgeAt(x: Float, y: Float): SwipeDirection? = when {
+        y < edgeWidth -> SwipeDirection.DOWN
+        x < edgeWidth -> SwipeDirection.RIGHT
+        x > surface.width - edgeWidth -> SwipeDirection.LEFT
+        else -> null
+    }
+    private fun onControl(x: Float, y: Float): Boolean {
+        for (index in 0 until controls.childCount) {
+            val child = controls.getChildAt(index)
+            if (x >= child.x && x <= child.x + child.width &&
+                y >= child.y && y <= child.y + child.height
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+    private fun showCue(direction: SwipeDirection, x: Float, y: Float) {
+        val offset = .72f * cueSize
+        cue.x =
+            (x - cueSize / 2f + direction.dx * offset).coerceIn(
+                0f,
+                (surface.width - cueSize).coerceAtLeast(0).toFloat()
+            )
+        cue.y =
+            (y - cueSize / 2f + direction.dy * offset).coerceIn(
+                0f,
+                (surface.height - cueSize).coerceAtLeast(0).toFloat()
+            )
+        cue.begin(direction)
+    }
+    private fun resetCandidate() {
+        candidate = null
+        intercepted = false
+        cue.finishGesture()
+    }
     private val prefs = activity.panelPrefs
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
     private val threshold = activity.dp(30)
@@ -43,6 +171,9 @@ class PanelControls(
 
     init {
         view.isClickable = false
+        controls.isClickable = false
+        view.addView(controls, FrameLayout.LayoutParams(-1, -1))
+        view.addView(cue, FrameLayout.LayoutParams(cueSize, cueSize))
         buildZones()
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
@@ -57,63 +188,10 @@ class PanelControls(
         if (key == "drop" || key == "pill" || key == "edges" || key == "dropSize") buildZones()
     }
     private fun buildZones() {
-        view.removeAllViews()
-        if (prefs.getBoolean("edges", true)) {
-            edge(Gravity.LEFT, true, 1, onBack)
-            edge(Gravity.RIGHT, true, -1, onDrawer)
-            edge(Gravity.TOP, false, 1) { global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }
-        }
+        controls.removeAllViews()
+        edgeEnabled = prefs.getBoolean("edges", true)
         if (prefs.getBoolean("pill", true)) pill()
         if (prefs.getBoolean("drop", true)) droplet()
-    }
-
-    private fun edge(gravity: Int, horizontal: Boolean, sign: Int, action: () -> Unit) {
-        // Keep corner buttons and the IME accessible.
-        val zone = View(activity)
-        val params = if (horizontal) {
-            FrameLayout.LayoutParams(
-                activity.dp(14),
-                activity.dp(106),
-                gravity or Gravity.CENTER_VERTICAL
-            )
-        } else {
-            FrameLayout.LayoutParams(
-                activity.dp(108),
-                activity.dp(14),
-                gravity or Gravity.CENTER_HORIZONTAL
-            )
-        }
-        var x = 0f
-        var y = 0f
-        var fingers = 1
-        zone.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    x = e.rawX
-                    y = e.rawY
-                    fingers = 1
-                }
-
-                MotionEvent.ACTION_POINTER_DOWN -> fingers = e.pointerCount
-
-                MotionEvent.ACTION_UP -> {
-                    val primary = if (horizontal) e.rawX - x else e.rawY - y
-                    val side = if (horizontal) e.rawY - y else e.rawX - x
-                    if (GestureClassifier.edge(primary, side, sign, threshold)) {
-                        if (gravity == Gravity.TOP &&
-                            fingers > 1
-                        ) {
-                            global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
-                        } else {
-                            action()
-                        }
-                    }
-                }
-            }
-            true
-        }
-        zone.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        view.addView(zone, params)
     }
 
     private fun pill() {
@@ -149,16 +227,26 @@ class PanelControls(
                     y = e.rawY
                     held = false
                     moved = false
+                    showCue(SwipeDirection.UP, zone.x + e.x, zone.y + e.y)
                     zone.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                 }
 
                 MotionEvent.ACTION_MOVE -> if (abs(e.rawX - x) > slop || abs(e.rawY - y) > slop) {
                     moved = true
+                    val dx = e.rawX - x
+                    val up = y - e.rawY
+                    val direction = if (abs(dx) > abs(up)) {
+                        if (dx > 0) SwipeDirection.RIGHT else SwipeDirection.LEFT
+                    } else {
+                        SwipeDirection.UP
+                    }
+                    cue.move(direction, swipeProgress(dx, -up, direction, threshold))
                     zone.removeCallbacks(hold)
                 }
 
                 MotionEvent.ACTION_UP -> {
                     zone.removeCallbacks(hold)
+                    cue.finishGesture()
                     if (!held) {
                         val dx = e.rawX - x
                         val dy = y - e.rawY
@@ -198,7 +286,10 @@ class PanelControls(
                     }
                 }
 
-                MotionEvent.ACTION_CANCEL -> zone.removeCallbacks(hold)
+                MotionEvent.ACTION_CANCEL -> {
+                    zone.removeCallbacks(hold)
+                    cue.finishGesture()
+                }
             }
             true
         }
@@ -209,7 +300,7 @@ class PanelControls(
                 v.removeCallbacks(single)
             }
         })
-        view.addView(
+        controls.addView(
             zone,
             FrameLayout.LayoutParams(
                 activity.dp(128),
@@ -261,6 +352,11 @@ class PanelControls(
                     dragged =
                         false
                     held = false
+                    showCue(
+                        if (sideRight) SwipeDirection.LEFT else SwipeDirection.RIGHT,
+                        dot.x + e.x,
+                        dot.y + e.y
+                    )
                     dot.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                 }
 
@@ -269,6 +365,14 @@ class PanelControls(
                     val dy = e.rawY - downY
                     if (!held && (dragged || abs(dx) > slop || abs(dy) > slop)) {
                         dragged = true
+                        val direction = if (abs(dx) >= abs(dy)) {
+                            if (dx > 0) SwipeDirection.RIGHT else SwipeDirection.LEFT
+                        } else if (dy > 0) {
+                            SwipeDirection.DOWN
+                        } else {
+                            SwipeDirection.UP
+                        }
+                        cue.move(direction, swipeProgress(dx, dy, direction, threshold))
                         dot.removeCallbacks(hold)
                         dot.x =
                             (originX + dx).coerceIn(
@@ -285,6 +389,7 @@ class PanelControls(
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dot.removeCallbacks(hold)
+                    cue.finishGesture()
                     if (e.actionMasked == MotionEvent.ACTION_UP && dragged) {
                         sideRight = dot.x + size / 2 >= view.width / 2
                         fraction = dot.y / (view.height - size).coerceAtLeast(1)
@@ -314,6 +419,6 @@ class PanelControls(
                 v.removeCallbacks(fade)
             }
         })
-        view.addView(dot, FrameLayout.LayoutParams(size, size))
+        controls.addView(dot, FrameLayout.LayoutParams(size, size))
     }
 }

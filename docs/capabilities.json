@@ -1,0 +1,231 @@
+{
+  "measuredAt": "2026-12-02T07:17:07.7299342Z",
+  "strategy": "in-window immersive",
+  "primaryFlavor": "webview",
+  "probe": {
+    "model": {
+      "command": "getprop ro.product.model",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "px30_evb",
+      "error": ""
+    },
+    "device": {
+      "command": "getprop ro.product.device",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "px30_evb",
+      "error": ""
+    },
+    "manufacturer": {
+      "command": "getprop ro.product.manufacturer",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "rockchip",
+      "error": ""
+    },
+    "build": {
+      "command": "getprop ro.build.display.id",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "4.10.0",
+      "error": ""
+    },
+    "android": {
+      "command": "getprop ro.build.version.release",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "8.1.0",
+      "error": ""
+    },
+    "sdk": {
+      "command": "getprop ro.build.version.sdk",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "27",
+      "error": ""
+    },
+    "abi": {
+      "command": "getprop ro.product.cpu.abilist",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "arm64-v8a,armeabi-v7a,armeabi",
+      "error": ""
+    },
+    "debug": {
+      "command": "getprop ro.debuggable",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "1",
+      "error": ""
+    },
+    "secure": {
+      "command": "getprop ro.secure",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "1",
+      "error": ""
+    },
+    "verifiedBoot": {
+      "command": "getprop ro.boot.verifiedbootstate",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "green",
+      "error": ""
+    },
+    "lowRam": {
+      "command": "getprop ro.config.low_ram",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "",
+      "error": ""
+    },
+    "memory": {
+      "command": "head -3 /proc/meminfo",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "MemTotal:        2007496 kB\r\nMemFree:          119648 kB\r\nMemAvailable:    1113656 kB",
+      "error": ""
+    },
+    "cpu": {
+      "command": "tail -20 /proc/cpuinfo",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "processor\t: 2\r\nBogoMIPS\t: 48.00\r\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\r\nCPU implementer\t: 0x41\r\nCPU architecture: 8\r\nCPU variant\t: 0x0\r\nCPU part\t: 0xd04\r\nCPU revision\t: 2\r\n\r\nprocessor\t: 3\r\nBogoMIPS\t: 48.00\r\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\r\nCPU implementer\t: 0x41\r\nCPU architecture: 8\r\nCPU variant\t: 0x0\r\nCPU part\t: 0xd04\r\nCPU revision\t: 2\r\n\r\nSerial\t\t: e4aee9de8abd0a8c",
+      "error": ""
+    },
+    "display": {
+      "command": "wm size",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Physical size: 750x1334",
+      "error": ""
+    },
+    "density": {
+      "command": "wm density",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Physical density: 240",
+      "error": ""
+    },
+    "suPath": {
+      "command": "which su",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "/system/xbin/su",
+      "error": ""
+    },
+    "privilegePackages": {
+      "command": "pm list packages | grep -Ei 'magisk|supersu|superuser|kingroot|kernelsu|apatch|shizuku|sui|dhizuku|lsposed'",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "package:com.android.documentsui\r\npackage:moe.shizuku.privileged.api",
+      "error": ""
+    },
+    "sensors": {
+      "command": "dumpsys sensorservice | head -80",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Sensor Device:\r\nTotal 3 h/w sensors, 3 running:\r\nSensor List:\r\n0000000000) Accelerometer sensor      | The Android Open Source Project | ver: 1 | type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000\r\n\tcontinuous | minRate=5.00Hz | maxRate=142.86Hz | no batching | non-wakeUp | \r\n0x00000003) Proximity sensor          | The Android Open Source Project | ver: 1 | type: android.sensor.proximity(8) | perm: n/a | flags: 0x00000003\r\n\ton-change | minRate=5.00Hz | maxRate=142.86Hz | no batching | wakeUp | \r\n0x00000004) Light sensor              | The Android Open Source Project | ver: 1 | type: android.sensor.light(5) | perm: n/a | flags: 0x00000002\r\n\ton-change | minRate=5.00Hz | maxRate=142.86Hz | no batching | non-wakeUp | \r\nFusion States:\r\n9-axis fusion disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >\r\ngame fusion(no mag) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >\r\ngeomag fusion (no gyro) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >\r\nRecent Sensor events:\r\nActive sensors:\r\nSocket Buffer size = 39 events\r\nWakeLock Status: not held \r\nMode : NORMAL\r\n0 active connections\r\n0 direct connections\r\nPrevious Registrations:",
+      "error": ""
+    },
+    "keys": {
+      "command": "getevent -lp",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "add device 1: /dev/input/event0\r\n  name:     \"rk8xx_pwrkey\"\r\n  events:\r\n    KEY (0001): KEY_POWER            \r\n  input props:\r\n    <none>\r\nadd device 2: /dev/input/event3\r\n  name:     \"gpio_keys\"\r\n  events:\r\n    KEY (0001): KEY_F2                KEY_F3                KEY_F4               \r\n  input props:\r\n    <none>\r\nadd device 3: /dev/input/event2\r\n  name:     \"adc-keys\"\r\n  events:\r\n    KEY (0001): KEY_ESC               KEY_HOME              KEY_VOLUMEDOWN        KEY_VOLUMEUP         \r\n                KEY_MENU             \r\n  input props:\r\n    <none>\r\nadd device 4: /dev/input/event4\r\n  name:     \"lightsensor-level\"\r\n  events:\r\n    ABS (0003): ABS_TOOL_WIDTH        : value 0, min 10, max 255, fuzz 0, flat 0, resolution 0\r\n                ABS_MISC              : value 0, min 100, max 65535, fuzz 0, flat 0, resolution 0\r\n  input props:\r\n    <none>\r\nadd device 5: /dev/input/event5\r\n  name:     \"proximity\"\r\n  events:\r\n    ABS (0003): ABS_DISTANCE          : value 0, min 0, max 65535, fuzz 0, flat 0, resolution 0\r\n  input props:\r\n    <none>\r\nadd device 6: /dev/input/event1\r\n  name:     \"chsc_cap_touch\"\r\n  events:\r\n    KEY (0001): BTN_TOUCH            \r\n    ABS (0003): ABS_X                 : value 0, min 0, max 750, fuzz 0, flat 0, resolution 0\r\n                ABS_Y                 : value 0, min 0, max 1334, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_SLOT           : value 0, min 0, max 4, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_TOUCH_MAJOR    : value 0, min 0, max 255, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_WIDTH_MAJOR    : value 0, min 0, max 255, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_POSITION_X     : value 0, min 0, max 750, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_POSITION_Y     : value 0, min 0, max 1334, fuzz 0, flat 0, resolution 0\r\n                ABS_MT_TRACKING_ID    : value 0, min 0, max 65535, fuzz 0, flat 0, resolution 0\r\n  input props:\r\n    INPUT_PROP_DIRECT",
+      "error": ""
+    },
+    "backlight": {
+      "command": "ls /sys/class/backlight /sys/class/leds",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "/sys/class/backlight:\r\nbacklight\r\n\r\n/sys/class/leds:",
+      "error": ""
+    },
+    "audio": {
+      "command": "dumpsys audio | grep -iA3 'STREAM_' | head -80",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "- STREAM_VOICE_CALL:\r\n   Muted: false\r\n   Min: 1\r\n   Max: 5\r\n--\r\n- STREAM_SYSTEM:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 7\r\n--\r\n- STREAM_RING:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 7\r\n--\r\n- STREAM_MUSIC:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 15\r\n--\r\n- STREAM_ALARM:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 7\r\n--\r\n- STREAM_NOTIFICATION:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 7\r\n--\r\n- STREAM_BLUETOOTH_SCO:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 15\r\n--\r\n- STREAM_SYSTEM_ENFORCED:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 7\r\n--\r\n- STREAM_DTMF:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 15\r\n--\r\n- STREAM_TTS:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 15\r\n--\r\n- STREAM_ACCESSIBILITY:\r\n   Muted: false\r\n   Min: 0\r\n   Max: 15\r\n--\r\n- ringer mode affected streams = 0xa6 (STREAM_SYSTEM,STREAM_RING,STREAM_NOTIFICATION,STREAM_SYSTEM_ENFORCED)\r\n- ringer mode muted streams = 0x0\r\n- delegate = ZenModeHelper\r\n\r\n--\r\n12-02 00:23:11:970 setStreamVolume(stream:STREAM_MUSIC index:15 flags:0x4) from com.eWeLinkControlPanel\r\n12-02 00:23:47:557 setStreamVolume(stream:STREAM_MUSIC index:3 flags:0x0) from ru.fhnb.iotkiosk",
+      "error": ""
+    },
+    "services": {
+      "command": "cmd -l",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Currently running services:\r\n  DockObserver\r\n  SurfaceFlinger\r\n  accessibility\r\n  account\r\n  activity\r\n  alarm\r\n  android.security.keystore\r\n  android.service.gatekeeper.IGateKeeperService\r\n  appops\r\n  appwidget\r\n  audio\r\n  autofill\r\n  backup\r\n  battery\r\n  batteryproperties\r\n  batterystats\r\n  bluetooth_manager\r\n  carrier_config\r\n  clipboard\r\n  commontime_management\r\n  companiondevice\r\n  connectivity\r\n  connmetrics\r\n  consumer_ir\r\n  content\r\n  contexthub\r\n  country_detector\r\n  cpuinfo\r\n  dbinfo\r\n  device_identifiers\r\n  device_policy\r\n  deviceidle\r\n  devicestoragemonitor\r\n  diskstats\r\n  display\r\n  dreams\r\n  drm.drmManager\r\n  dropbox\r\n  ethernet\r\n  gfxinfo\r\n  gpu\r\n  graphicsstats\r\n  hardware_properties\r\n  imms\r\n  input\r\n  input_method\r\n  installd\r\n  iphonesubinfo\r\n  isms\r\n  isub\r\n  jobscheduler\r\n  launcherapps\r\n  location\r\n  lock_settings\r\n  media.audio_flinger\r\n  media.audio_policy\r\n  media.camera\r\n  media.camera.proxy\r\n  media.drm\r\n  media.extractor\r\n  media.metrics\r\n  media.player\r\n  media.resource_manager\r\n  media.sound_trigger_hw\r\n  media_projection\r\n  media_resource_monitor\r\n  media_router\r\n  media_session\r\n  meminfo\r\n  mount\r\n  netd\r\n  netd_listener\r\n  netpolicy\r\n  netstats\r\n  network_management\r\n  network_score\r\n  network_time_update_service\r\n  notification\r\n  otadexopt\r\n  overlay\r\n  package\r\n  package_native\r\n  permission\r\n  phone\r\n  pinner\r\n  power\r\n  print\r\n  processinfo\r\n  procstats\r\n  recovery\r\n  restrictions\r\n  rttmanager\r\n  scheduling_policy\r\n  search\r\n  sec_key_att_app_id_provider\r\n  sensorservice\r\n  serial\r\n  servicediscovery\r\n  settings\r\n  shortcut\r\n  simphonebook\r\n  smatek\r\n  soundtrigger\r\n  statusbar\r\n  storaged\r\n  storagestats\r\n  telecom\r\n  telephony.registry\r\n  textservices\r\n  thermalservice\r\n  trust\r\n  uimode\r\n  updatelock\r\n  usagestats\r\n  usb\r\n  user\r\n  vibrator\r\n  voiceinteraction\r\n  vrmanager\r\n  wallpaper\r\n  webviewupdate\r\n  wifi\r\n  wificond\r\n  wifip2p\r\n  wifiscanner\r\n  window",
+      "error": ""
+    },
+    "packageHelp": {
+      "command": "cmd package help | head -40",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Package manager (package) commands:\r\n  help\r\n    Print this help text.\r\n\r\n  compile [-m MODE | -r REASON] [-f] [-c] [--split SPLIT_NAME]\r\n          [--reset] [--check-prof (true | false)] (-a | TARGET-PACKAGE)\r\n    Trigger compilation of TARGET-PACKAGE or all packages if \"-a\".\r\n    Options:\r\n      -a: compile all packages\r\n      -c: clear profile data before compiling\r\n      -f: force compilation even if not needed\r\n      -m: select compilation mode\r\n          MODE is one of the dex2oat compiler filters:\r\n            assume-verified\r\n            extract\r\n            verify\r\n            quicken\r\n            space-profile\r\n            space\r\n            speed-profile\r\n            speed\r\n            everything\r\n      -r: select compilation reason\r\n          REASON is one of:\r\n            first-boot\r\n            boot\r\n            install\r\n            bg-dexopt\r\n            ab-ota\r\n            inactive\r\n            shared\r\n      --reset: restore package to its post-install state\r\n      --check-prof (true | false): look at profiles when doing dexopt?\r\n      --secondary-dex: compile app secondary dex files\r\n      --split SPLIT: compile only the given split name\r\n  bg-dexopt-job\r\n    Execute the background optimizations immediately.\r\n    Note that the command only runs the background optimizer logic. It may\r\n    overlap with the actual job but the job scheduler will not be able to\r\n    cancel it. It will also run even if the device is not in the idle",
+      "error": ""
+    },
+    "statusbarHelp": {
+      "command": "cmd statusbar help",
+      "exitCode": 255,
+      "timedOut": false,
+      "output": "Status bar commands:\r\n  help\r\n    Print this help text.\r\n\r\n  expand-notifications\r\n    Open the notifications panel.\r\n\r\n  expand-settings\r\n    Open the notifications panel and expand quick settings if present.\r\n\r\n  collapse\r\n    Collapse the notifications and settings panel.\r\n\r\n  add-tile COMPONENT\r\n    Add a TileService of the specified component\r\n\r\n  remove-tile COMPONENT\r\n    Remove a TileService of the specified component\r\n\r\n  click-tile COMPONENT\r\n    Click on a TileService of the specified component\r\n\r\n  check-support\r\n    Check if this device supports QS + APIs\r\n\r\n  get-status-icons\r\n    Print the list of status bar icons and the order they appear in",
+      "error": ""
+    },
+    "nav": {
+      "command": "settings get global policy_control",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "null",
+      "error": ""
+    },
+    "freeform": {
+      "command": "settings get global enable_freeform_support",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "null",
+      "error": ""
+    },
+    "features": {
+      "command": "pm list features",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "feature:reqGlEsVersion=0x30002\r\nfeature:android.hardware.audio.output\r\nfeature:android.hardware.bluetooth\r\nfeature:android.hardware.bluetooth_le\r\nfeature:android.hardware.camera\r\nfeature:android.hardware.camera.any\r\nfeature:android.hardware.camera.front\r\nfeature:android.hardware.faketouch\r\nfeature:android.hardware.location\r\nfeature:android.hardware.location.network\r\nfeature:android.hardware.microphone\r\nfeature:android.hardware.opengles.aep\r\nfeature:android.hardware.ram.normal\r\nfeature:android.hardware.screen.landscape\r\nfeature:android.hardware.screen.portrait\r\nfeature:android.hardware.sensor.accelerometer\r\nfeature:android.hardware.sensor.light\r\nfeature:android.hardware.sensor.proximity\r\nfeature:android.hardware.touchscreen\r\nfeature:android.hardware.touchscreen.multitouch\r\nfeature:android.hardware.touchscreen.multitouch.distinct\r\nfeature:android.hardware.usb.accessory\r\nfeature:android.hardware.usb.host\r\nfeature:android.hardware.wifi\r\nfeature:android.hardware.wifi.direct\r\nfeature:android.software.app_widgets\r\nfeature:android.software.autofill\r\nfeature:android.software.backup\r\nfeature:android.software.companion_device_setup\r\nfeature:android.software.cts\r\nfeature:android.software.device_admin\r\nfeature:android.software.home_screen\r\nfeature:android.software.input_methods\r\nfeature:android.software.live_wallpaper\r\nfeature:android.software.managed_users\r\nfeature:android.software.picture_in_picture\r\nfeature:android.software.print\r\nfeature:android.software.voice_recognizers\r\nfeature:android.software.webview",
+      "error": ""
+    },
+    "webview": {
+      "command": "dumpsys webviewupdate",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "Current WebView Update Service state\r\n  Fallback logic enabled: true\r\n  Multiprocess enabled: true\r\n  Current WebView package (name, version): (com.android.webview, 131.0.6778.200)\r\n  Minimum WebView version code: 677820001\r\n  Number of relros started: 2\r\n  Number of relros finished: 2\r\n  WebView package dirty: false\r\n  Any WebView package installed: true\r\n  Preferred WebView package (name, version): (com.android.webview, 131.0.6778.200)\r\n  WebView packages:\r\n    Valid package com.android.webview (versionName: 131.0.6778.200, versionCode: 677820001, targetSdkVersion: 34) is  installed/enabled for all users",
+      "error": ""
+    },
+    "home": {
+      "command": "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\r\nru.fhnb.iotkiosk/.LauncherActivity",
+      "error": ""
+    },
+    "oem": {
+      "command": "pm list packages -e | grep -Ei 'sonoff|coolkit|launcher|home'",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "package:eu.ottop.yamlauncher",
+      "error": ""
+    },
+    "assistant": {
+      "command": "settings get secure assistant",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "null",
+      "error": ""
+    },
+    "powerLongPress": {
+      "command": "settings get secure power_button_long_press",
+      "exitCode": 0,
+      "timedOut": false,
+      "output": "null",
+      "error": ""
+    }
+  }
+}

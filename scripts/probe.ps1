@@ -22,7 +22,7 @@ $checks = [ordered]@{
 }
 $result = [ordered]@{ measuredAt=(Get-Date).ToUniversalTime().ToString('o'); strategy='in-window immersive'; primaryFlavor='webview'; probe=[ordered]@{} }
 if ($Serial -notmatch '^[A-Za-z0-9._:-]+$') { throw 'Invalid ADB serial' }
-foreach ($key in $checks.Keys) {
+foreach ($key in $checks.psbase.Keys) {
     # OEM shells and input device queries may stay open even after printing the useful data.
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $Adb

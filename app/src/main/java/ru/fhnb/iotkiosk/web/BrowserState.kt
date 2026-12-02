@@ -76,6 +76,10 @@ internal class BrowserState(
     fun webViewOrigins(): Set<String> = origins.webViewOrigins()
 
     fun external(url: String) {
+        if (activity is ru.fhnb.iotkiosk.features.AssistantActivity) {
+            onEvent("External address outside assistant session")
+            return
+        }
         if (activity.getSharedPreferences("panel", 0).getString("mode", "PANEL") == "KIOSK") {
             onEvent("External navigation blocked in kiosk mode")
             return
