@@ -429,7 +429,8 @@
         let bindingSuggestion = null;
         if (firstCard && cards.filter(card => card.localName === firstCard.localName).length >= 2) {
             const fields = Array.from(firstCard.children).slice(0, 10);
-            const value = fields.find(field => /-?\d+(?:[.,]\d+)?/.test(textOf(field, 80)));
+            const value = fields.find(field => /\d\s*(?:°|℃|℉|%|мм\s*рт|mmHg|hPa|гПа|ppm|лк|lx)/i.test(textOf(field, 80)))
+                || fields.find(field => /^[+\-−]?\d+(?:[.,]\d+)?$/.test(textOf(field, 80)));
             const label = fields.find(field => field !== value && textOf(field, 80));
             if (label && value) {
                 const childSelector = field => {
@@ -476,7 +477,8 @@
                 const label = textOf(query(binding.label, item, 1)[0], 80);
                 const raw = textOf(query(binding.value, item, 1)[0], 80);
                 if (!label || !raw) continue;
-                const number = raw.match(/-?\d+(?:[.,]\d+)?/);
+                // Preserve composite readings. The panel formats each measurement in the group.
+                const number = raw.match(/^[+\-−]?\d+(?:[.,]\d+)?(?=[^\d]*$)/);
                 values.push({label, value: number ? number[0].replace(",", ".") : raw,
                     unit: number ? raw.slice(number.index + number[0].length).trim() : "", ts: Math.floor(now / 1000)});
             }

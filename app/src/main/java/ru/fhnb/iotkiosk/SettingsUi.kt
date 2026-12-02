@@ -9,12 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
-import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -504,8 +504,12 @@ private data class SettingDestination(
         Section(a.t("Подсветка устройства", "System backlight"))
         if (!permitted) {
             if (device.needsBrightnessPermission) {
-                Text(a.t("Для сохранённой яркости снова разрешите изменение системных настроек",
-                    "Allow system settings changes again to restore the saved brightness"))
+                Text(
+                    a.t(
+                        "Для сохранённой яркости снова разрешите изменение системных настроек",
+                        "Allow system settings changes again to restore the saved brightness"
+                    )
+                )
             }
             Action(
                 a.t("Разрешить изменение системной яркости", "Allow system brightness changes")
@@ -532,7 +536,16 @@ private data class SettingDestination(
             Action(a.t("Перезагрузить устройство", "Restart device")) { reboot = true }
         }
         var details by remember { mutableStateOf(false) }
-        Action(if (details) a.t("Скрыть диагностику", "Hide diagnostics") else a.t("Показать диагностику", "Show diagnostics")) {
+        Action(
+            if (details) {
+                a.t(
+                    "Скрыть диагностику",
+                    "Hide diagnostics"
+                )
+            } else {
+                a.t("Показать диагностику", "Show diagnostics")
+            }
+        ) {
             details = !details
             if (details) data = a.diagnostics()
         }

@@ -225,7 +225,9 @@ class LauncherActivity : ComponentActivity() {
 
             "bindings" -> dom.observe(event)
 
-            "styleRejected" -> say(t("Движок страницы отклонил правило CSS", "Page engine rejected a CSS rule"))
+            "styleRejected" -> say(
+                t("Движок страницы отклонил правило CSS", "Page engine rejected a CSS rule")
+            )
 
             "tree" -> tree = event
 
@@ -392,7 +394,13 @@ class LauncherActivity : ComponentActivity() {
         window.attributes =
             window.attributes.apply {
                 screenBrightness =
-                    if (mode == "SAFEMODE" || deviceControls.followsSystemBrightness) -1f else options.brightness / 100f
+                    if (mode == "SAFEMODE" ||
+                        deviceControls.followsSystemBrightness
+                    ) {
+                        -1f
+                    } else {
+                        options.brightness / 100f
+                    }
             }
         window.decorView.systemUiVisibility = if (options.immersive && mode != "SAFEMODE") {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -681,7 +689,10 @@ class LauncherActivity : ComponentActivity() {
         super.onResume()
         active = true
         if (!deviceControls.pending && deviceControls.hasBrightnessGrant) {
-            runCatching { deviceControls.recover() }.onFailure { message = it.localizedMessage ?: "WRITE_SETTINGS" }
+            runCatching { deviceControls.recover() }.onFailure {
+                message =
+                    it.localizedMessage ?: "WRITE_SETTINGS"
+            }
         }
         browserVisible = true
         if (mode !=
@@ -705,7 +716,12 @@ class LauncherActivity : ComponentActivity() {
     }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!active && (level >= TRIM_MEMORY_COMPLETE || (lowMemory && autoReload && level >= TRIM_MEMORY_UI_HIDDEN))) {
+        if (!active &&
+            (
+                level >= TRIM_MEMORY_COMPLETE ||
+                    (lowMemory && autoReload && level >= TRIM_MEMORY_UI_HIDDEN)
+                )
+        ) {
             if (!autoReload && engine != null) needsManualLoad = true
             browserVisible = false
             releaseBrowser()

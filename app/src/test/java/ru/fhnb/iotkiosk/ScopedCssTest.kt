@@ -14,14 +14,19 @@ class ScopedCssTest {
               top: 0 !important;
             }
             """.trimIndent(),
-            ScopedCss.normalize(".home-household-layout-iot__body {top:0 !important; }"),
+            ScopedCss.normalize(".home-household-layout-iot__body {top:0 !important; }")
         )
     }
 
     @Test
     fun normalizesSelectorAndLayoutDeclarations() {
         assertEquals(
-            ".card > .row {\n  display: grid;\n  gap: clamp(4px, 2vw, 16px);\n}",
+            """
+            .card > .row {
+              display: grid;
+              gap: clamp(4px, 2vw, 16px);
+            }
+            """.trimIndent(),
             ScopedCss.normalize(".card > .row{DISPLAY:grid; gap:clamp(4px, 2vw, 16px)}")
         )
     }

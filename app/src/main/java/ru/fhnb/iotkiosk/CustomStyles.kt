@@ -139,12 +139,16 @@ private fun cssError(a: LauncherActivity, error: Throwable): String {
         message.startsWith("Unsupported property: ") ->
             a.t("Свойство не поддерживается", "Unsupported property") +
                 " · " + message.substringAfter(": ").take(64)
+
         message == "Unsupported CSS function" ->
             a.t("Функция CSS не поддерживается", message)
+
         message == "Invalid CSS value" ->
             a.t("Проверьте значение и запись !important", "Check the value and !important syntax")
+
         message == "Preview channel unavailable" ->
             a.t("Связь со страницей потеряна. Откройте страницу снова", message)
+
         else -> a.t("Проверьте скобки и селектор", message.ifEmpty { "Check braces and selector" })
     }
 }

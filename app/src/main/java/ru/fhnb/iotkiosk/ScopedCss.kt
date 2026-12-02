@@ -7,7 +7,7 @@ internal object ScopedCss {
     const val MAX_LENGTH = 6000
     const val KEY = "customStyles"
     private val properties = (
-            "display position top right bottom left inset z-index visibility opacity " +
+        "display position top right bottom left inset z-index visibility opacity " +
             "color background-color color-scheme font-family font-size " +
             "font-weight font-style line-height letter-spacing text-align text-decoration " +
             "text-transform white-space word-break overflow-wrap text-overflow " +
@@ -67,8 +67,9 @@ internal object ScopedCss {
                     val rawValue = raw.substringAfter(':', "").trim()
                     val value = important.replace(rawValue, "").trimEnd()
                     require(property in properties) { "Unsupported property: $property" }
-                    require(value.length in 1..256 && '!' !in value &&
-                        declarationValue.matches(value)
+                    require(
+                        value.length in 1..256 && '!' !in value &&
+                            declarationValue.matches(value)
                     ) {
                         "Invalid CSS value"
                     }

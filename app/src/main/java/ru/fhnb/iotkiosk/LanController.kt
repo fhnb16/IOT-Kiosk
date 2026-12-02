@@ -31,7 +31,12 @@ internal class LanController(
     private val command: (LanAction) -> Unit,
     private val available: () -> Boolean
 ) {
-    data class Profile(val options: Options, val dom: JSONObject?, val display: JSONObject?, val pageRetry: Boolean?)
+    data class Profile(
+        val options: Options,
+        val dom: JSONObject?,
+        val display: JSONObject?,
+        val pageRetry: Boolean?
+    )
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -83,7 +88,13 @@ internal class LanController(
         } catch (error: ExecutionException) {
             when (val cause = error.cause) {
                 is LanError -> throw LanError(cause.status, cause.code, error)
-                is IllegalStateException -> throw LanError("409 Conflict", "action_unavailable", error)
+
+                is IllegalStateException -> throw LanError(
+                    "409 Conflict",
+                    "action_unavailable",
+                    error
+                )
+
                 else -> throw error
             }
         }

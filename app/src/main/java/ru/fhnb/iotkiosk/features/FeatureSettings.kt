@@ -451,7 +451,7 @@ internal class FeatureSettings(
             }
         }
         if (source != WeatherSource.NONE) {
-            if (source != WeatherSource.OPEN_METEO) {
+            if (source == WeatherSource.OPEN_WEATHER) {
                 val known = Weather.hasKey(a, source)
                 Field(
                     if (known) {
@@ -468,6 +468,14 @@ internal class FeatureSettings(
                             it
                     },
                     secret = true
+                )
+            }
+            if (source == WeatherSource.YANDEX) {
+                Text(
+                    tr(
+                        "Яндекс получает координаты выбранного города. Ключ API не нужен.",
+                        "Yandex receives the selected city's coordinates. No API key is needed."
+                    )
                 )
             }
             Text(
@@ -501,8 +509,8 @@ internal class FeatureSettings(
                     } catch (_: Exception) {
                         note =
                             tr(
-                                "Поиск не удался. Проверьте сеть и ключ сервиса.",
-                                "Search failed. Check the connection and provider key."
+                                "Поиск не удался. Проверьте подключение.",
+                                "Search failed. Check your connection."
                             )
                     } finally {
                         busy = false
@@ -536,7 +544,7 @@ internal class FeatureSettings(
                 (
                     city == null ||
                         (
-                            source != WeatherSource.OPEN_METEO && apiKey.isBlank() &&
+                            source == WeatherSource.OPEN_WEATHER && apiKey.isBlank() &&
                                 !Weather.hasKey(a, source)
                             )
                     )
@@ -544,9 +552,7 @@ internal class FeatureSettings(
                 invalid()
             } else if (!busy) {
                 val success = runCatching {
-                    if (source != WeatherSource.NONE &&
-                        source != WeatherSource.OPEN_METEO
-                    ) {
+                    if (source == WeatherSource.OPEN_WEATHER) {
                         Weather.saveKey(a, source, apiKey)
                     }
                     val edit = p.edit().putString("source", source.name)
@@ -570,9 +576,10 @@ internal class FeatureSettings(
 
     @Composable private fun Gestures() {
         var refresh by remember { mutableIntStateOf(0) }
-        val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            refresh++
-        }
+        val settings =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                refresh++
+            }
         Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
         Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
         Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
@@ -585,10 +592,12 @@ internal class FeatureSettings(
         val connected = PanelNavigation.connected()
         val recovery = remember(connected, refresh) { PanelNavigation.needsRecovery(a) }
         if (recovery) {
-            Text(tr(
-                "Служба навигации отключена. Чтобы вернуть системные жесты, включите IOT Kiosk в специальных возможностях.",
-                "Navigation is disabled. To restore system gestures, enable IOT Kiosk in Accessibility."
-            ))
+            Text(
+                tr(
+                    "Для системных жестов включите IOT Kiosk в специальных возможностях.",
+                    "For system gestures, enable IOT Kiosk in Accessibility."
+                )
+            )
         }
         OutlinedButton(onClick = {
             runCatching { settings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -604,9 +613,10 @@ internal class FeatureSettings(
     @Composable private fun OtherApps() {
         val status by NavigationBridge.state.collectAsState()
         var overlaysAllowed by remember { mutableStateOf(Settings.canDrawOverlays(a)) }
-        val overlays = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            overlaysAllowed = Settings.canDrawOverlays(a)
-        }
+        val overlays =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                overlaysAllowed = Settings.canDrawOverlays(a)
+            }
         val message = when (status) {
             BridgeState.OFF -> tr(
                 "Используется служба специальных возможностей",
@@ -660,10 +670,12 @@ internal class FeatureSettings(
             false
         )
         if (outside && !overlaysAllowed) {
-            Text(tr(
-                "Для выбранных краевых жестов разрешите показ поверх окон.",
-                "Allow display over other apps to use the selected edge gestures."
-            ))
+            Text(
+                tr(
+                    "Для выбранных краевых жестов разрешите показ поверх окон.",
+                    "Allow display over other apps to use the selected edge gestures."
+                )
+            )
         }
         Text(
             tr(

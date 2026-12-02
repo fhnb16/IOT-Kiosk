@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.IOException
 import java.net.URL
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,7 +30,8 @@ internal data class WeatherReading(
     val celsius: Int,
     val measured: Long,
     val source: WeatherSource,
-    val place: Place
+    val place: Place,
+    val condition: String? = null
 )
 
 internal object Weather {
@@ -96,24 +98,13 @@ internal object Weather {
         return URL(address.toString())
     }
 
-    private fun request(
-        url: URL,
-        header: Pair<String, String>? = null,
-        body: String? = null
-    ): String {
+    private fun request(url: URL): String {
         val connection = url.openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 6500
             connection.readTimeout = 6500
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
-            header?.let { connection.setRequestProperty(it.first, it.second) }
-            if (body != null) {
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toByteArray()) }
-            }
             check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
             return connection.inputStream.bufferedReader().use { reader ->
                 val data = CharArray(2048)
@@ -125,6 +116,26 @@ internal object Weather {
                     result.append(data, 0, count)
                 }
                 result.toString()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun yandex(lat: String, lon: String): WeatherObservation {
+        val url = endpoint("https://yandex.ru/pogoda/ru", "lat" to lat, "lon" to lon)
+        val connection = url.openConnection() as HttpsURLConnection
+        try {
+            connection.connectTimeout = 6500
+            connection.readTimeout = 6500
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "text/html")
+            val status = connection.responseCode
+            if (status !in 200..299 || !connection.contentType.orEmpty().startsWith("text/html")) {
+                throw IOException("Yandex Weather returned HTTP $status")
+            }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                YandexPublicWeather.read(it) ?: throw IOException("Yandex Weather summary missing")
             }
         } finally {
             connection.disconnect()
@@ -196,7 +207,8 @@ internal object Weather {
             p.getInt("temperature", 0),
             p.getLong("weatherTime", 0),
             source,
-            place
+            place,
+            p.getString("weatherCondition", null)
         )
     }
 
@@ -215,53 +227,52 @@ internal object Weather {
             return@withContext requireNotNull(cached(ctx))
         }
         p.edit().putString("attemptId", key).putLong("attemptTime", now).apply()
-        val celsius = when (provider) {
+        val observation = when (provider) {
             WeatherSource.NONE -> error("Weather disabled")
 
-            WeatherSource.OPEN_METEO -> JSONObject(
-                request(
-                    endpoint(
-                        "https://api.open-meteo.com/v1/forecast",
-                        "latitude" to lat,
-                        "longitude" to lon,
-                        "current" to "temperature_2m"
-                    )
+            WeatherSource.OPEN_METEO -> {
+                val url = endpoint(
+                    "https://api.open-meteo.com/v1/forecast",
+                    "latitude" to lat,
+                    "longitude" to lon,
+                    "current" to "temperature_2m"
                 )
-            )
-                .getJSONObject("current").getDouble("temperature_2m")
-
-            WeatherSource.OPEN_WEATHER -> JSONObject(
-                request(
-                    endpoint(
-                        "https://api.openweathermap.org/data/2.5/weather",
-                        "lat" to lat,
-                        "lon" to lon,
-                        "units" to "metric",
-                        "appid" to readKey(ctx, provider)
-                    )
-                )
-            )
-                .getJSONObject("main").getDouble("temp")
-
-            WeatherSource.YANDEX -> {
-                val point = "request: { lat: $lat, lon: $lon }"
-                val query = "{ weatherByPoint($point) { now { temperature } } }"
-                JSONObject(
-                    request(
-                        URL("https://api.weather.yandex.ru/graphql/query"),
-                        "X-Yandex-Weather-Key" to readKey(ctx, provider),
-                        JSONObject().put("query", query).toString()
-                    )
-                ).getJSONObject("data").getJSONObject("weatherByPoint")
-                    .getJSONObject("now").getDouble("temperature")
+                val current = JSONObject(request(url)).getJSONObject("current")
+                WeatherObservation(current.getDouble("temperature_2m"))
             }
-        }.roundToInt()
-        val result = WeatherReading(celsius, now, provider, location)
+
+            WeatherSource.OPEN_WEATHER -> {
+                val url = endpoint(
+                    "https://api.openweathermap.org/data/2.5/weather",
+                    "lat" to lat,
+                    "lon" to lon,
+                    "units" to "metric",
+                    "lang" to ctx.panelLanguage(),
+                    "appid" to readKey(ctx, provider)
+                )
+                val data = JSONObject(request(url))
+                WeatherObservation(
+                    data.getJSONObject("main").getDouble("temp"),
+                    data.optJSONArray("weather")?.optJSONObject(0)?.optString("description")
+                        ?.takeIf(String::isNotBlank)?.take(80)
+                )
+            }
+
+            WeatherSource.YANDEX -> try {
+                yandex(lat, lon)
+            } catch (error: IOException) {
+                val previous = cached(ctx)?.takeIf { it.source == provider && it.place == location }
+                return@withContext previous ?: throw error
+            }
+        }
+        val celsius = observation.temperature.roundToInt()
+        val result = WeatherReading(celsius, now, provider, location, observation.condition)
         if (provider == source(ctx) && location == place(ctx)) {
             p.edit().putString(
                 "readingId",
                 key
-            ).putInt("temperature", celsius).putLong("weatherTime", now).apply()
+            ).putInt("temperature", celsius).putLong("weatherTime", now)
+                .putString("weatherCondition", observation.condition).apply()
         }
         result
     }

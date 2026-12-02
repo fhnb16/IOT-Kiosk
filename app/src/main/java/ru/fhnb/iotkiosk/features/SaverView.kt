@@ -38,7 +38,8 @@ data class DisplayTile(
     val name: String,
     val value: String,
     val updatedAt: Long,
-    val id: String = name
+    val id: String = name,
+    val measurements: Map<String, String> = emptyMap()
 )
 
 internal class PhotoSelection(private val activity: Activity) {
@@ -223,6 +224,12 @@ internal class SaverView(
             stackedY += view.height + gap
         }
     }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec) - activity.dp(32)
+        roomRows.layoutParams.width = available.coerceIn(1, activity.dp(480))
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         position()
@@ -231,7 +238,7 @@ internal class SaverView(
         super.onAttachedToWindow()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         reading = Weather.cached(activity)
-        drawClock()
+        post { if (isAttachedToWindow) drawClock() }
         if (!editing) {
             updateWeather()
             post(slideshow)
@@ -249,7 +256,10 @@ internal class SaverView(
         val now = Date()
         clock.text =
             DateFormat.format(if (prefs.getBoolean("hour24", true)) "HH:mm" else "h:mm a", now)
-        date.text = DateFormat.getLongDateFormat(activity).format(now)
+        date.text = java.text.DateFormat.getDateInstance(
+            java.text.DateFormat.LONG,
+            activity.resources.configuration.locales[0]
+        ).format(now)
         val source = Weather.source(activity)
         val value = reading
 
@@ -262,36 +272,16 @@ internal class SaverView(
             } else {
                 ""
             }
-            "${value.celsius} °C · ${value.place.name.substringBefore(
-                ","
-            )}\n${value.source.title}$stale"
+            val location = value.place.name.substringBefore(',')
+            listOfNotNull("${value.celsius} °C · $location", value.condition)
+                .joinToString("\n") + stale
         } else {
-            activity.words("Нет данных", "No reading") + " · " + source.title
+            activity.words("Погода пока недоступна", "Weather unavailable")
         }
         // Keep the room list inside even a compact landscape display; each row is touchable.
         val capacity = ((height - activity.dp(96)) / activity.dp(48)).coerceIn(1, 8)
         tileSnapshot = tiles().take(capacity)
-        roomRows.removeAllViews()
-        tileSnapshot.forEach { tile ->
-            val ageMin = ((now.time - tile.updatedAt) / 60_000L).coerceAtLeast(0)
-            val style = styles.getValue(SaverBlock.ROOMS)
-            roomRows.addView(
-                line(style.size.toFloat()).apply {
-                    setTextColor(Color.parseColor(style.color))
-                    minHeight = activity.dp(48)
-                    maxLines = 2
-                    text = "${tile.name.take(40)}  ${tile.value.take(64)}" +
-                        if (ageMin >=
-                            5
-                        ) {
-                            activity.words(" · $ageMin мин назад", " · $ageMin min ago")
-                        } else {
-                            ""
-                        }
-                    if (!editing) setOnClickListener { onTile(tile) }
-                }
-            )
-        }
+        renderReadings(now.time)
         blocks.forEach { (block, view) ->
             val hasContent = when (block) {
                 SaverBlock.CAPTION -> caption.text.isNotBlank()
@@ -305,6 +295,74 @@ internal class SaverView(
         main.removeCallbacks(minute)
         main.postDelayed(minute, 60_000 - (now.time % 60_000))
     }
+    private fun renderReadings(now: Long) {
+        roomRows.removeAllViews()
+        if (tileSnapshot.isEmpty()) return
+        val style = styles.getValue(SaverBlock.ROOMS)
+        val units = tileSnapshot.flatMap { it.measurements.keys }.distinct()
+        val tabular = units.size in 1..3 && tileSnapshot.all { it.measurements.isNotEmpty() } &&
+            width >= activity.dp(300)
+        val ages = tileSnapshot.map { ((now - it.updatedAt) / 60_000L).coerceAtLeast(0) }
+        val commonAge = ages.distinct().singleOrNull()
+        fun addRow(label: String, cells: List<String>, header: Boolean, tile: DisplayTile? = null) {
+            val row = LinearLayout(activity).apply {
+                minimumHeight = activity.dp(if (header) 28 else 48)
+                gravity = Gravity.CENTER_VERTICAL
+                if (tile != null && !editing) setOnClickListener { onTile(tile) }
+            }
+            (listOf(label) + cells).forEachIndexed { index, value ->
+                val cell = line(style.size * if (header) .78f else 1f).apply {
+                    text = value
+                    gravity = if (index == 0) Gravity.START else Gravity.END
+                    fontFeatureSettings = "tnum"
+                    setTextColor(Color.parseColor(style.color))
+                    if (header) alpha = .78f
+                    if (index == 0) setPadding(0, 0, activity.dp(8), 0)
+                }
+                val weight = if (index == 0) {
+                    1.4f
+                } else if (tabular) {
+                    1f
+                } else {
+                    2.4f
+                }
+                row.addView(cell, LinearLayout.LayoutParams(0, -2, weight))
+            }
+            roomRows.addView(row)
+        }
+        if (tabular) addRow(activity.words("Комната", "Room"), units, true)
+        tileSnapshot.forEachIndexed { index, tile ->
+            val age = ages[index]
+            val name = if (commonAge == null && age >= 5) {
+                tile.name + activity.words("\n$age мин назад", "\n$age min ago")
+            } else {
+                tile.name
+            }
+            val cells = if (tabular) {
+                units.map {
+                    tile.measurements[it] ?: "—"
+                }
+            } else {
+                listOf(tile.value)
+            }
+            addRow(name, cells, false, tile)
+        }
+        if (commonAge != null && commonAge >= 5) {
+            roomRows.addView(
+                line(style.size * .78f).apply {
+                    text =
+                        activity.words(
+                            "Обновлено $commonAge мин назад",
+                            "Updated $commonAge min ago"
+                        )
+                    gravity = Gravity.END
+                    setTextColor(Color.parseColor(style.color))
+                    alpha = .78f
+                }
+            )
+        }
+    }
+
     private fun updateWeather() {
         if (Weather.source(activity) == WeatherSource.NONE ||
             Weather.place(activity) == null

@@ -37,7 +37,8 @@ class PanelNavigation : AccessibilityService() {
             val last = observation(c).getInt("connectedBoot", -1)
             if (last < 0 || last >= c.bootNumber()) return false
             val enabled = Settings.Secure.getString(
-                c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                c.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ).orEmpty()
             val component = ComponentName(c, PanelNavigation::class.java)
             return enabled.split(':').none { ComponentName.unflattenFromString(it) == component }

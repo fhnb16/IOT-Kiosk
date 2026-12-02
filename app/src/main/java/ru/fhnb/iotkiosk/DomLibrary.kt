@@ -162,15 +162,14 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
             val rows = values.optJSONObject(id)?.optJSONArray("values") ?: continue
             for (i in 0 until minOf(12, rows.length())) {
                 val row = rows.getJSONObject(i)
+                val reading = sensorReadings(row.optString("value") + row.optString("unit"))
                 add(
                     DisplayTile(
                         row.optString("label").take(100),
-                        (
-                            row.optString("value") +
-                                row.optString("unit")
-                            ).take(100),
+                        reading.text,
                         row.optLong("ts") * 1000,
-                        id
+                        id,
+                        reading.columns
                     )
                 )
                 if (size >= 24) return@buildList

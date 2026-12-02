@@ -64,12 +64,13 @@ internal class DeviceControls(private val a: LauncherActivity) {
         pending = true
         handler.removeCallbacks(rollback)
         handler.postDelayed(rollback, 10_000)
+        var applied = false
         try {
             writeBrightness(a, wanted, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
             a.window.attributes = a.window.attributes.apply { screenBrightness = -1f }
-        } catch (error: RuntimeException) {
-            rollback.run()
-            throw error
+            applied = true
+        } finally {
+            if (!applied) rollback.run()
         }
     }
 
@@ -78,7 +79,9 @@ internal class DeviceControls(private val a: LauncherActivity) {
         check(
             journal.edit().putInt("confirmedLevel", journal.getInt("candidate", -1))
                 .putInt("appliedBoot", a.bootNumber()).remove("candidate")
-                .remove("trialLevel").remove("trialMode").remove("priorRecord").remove("pending").commit()
+                .remove(
+                    "trialLevel"
+                ).remove("trialMode").remove("priorRecord").remove("pending").commit()
         )
         pending = false
         handler.removeCallbacks(rollback)
@@ -136,7 +139,9 @@ internal class DeviceControls(private val a: LauncherActivity) {
             if (wanted !in 1..255 || boot < 0 || boot == journal.getInt("appliedBoot", -1)) return
             if (c.getSharedPreferences("panel", Context.MODE_PRIVATE)
                     .getString("mode", "PANEL") == "SAFEMODE"
-            ) return
+            ) {
+                return
+            }
             writeBrightness(c, wanted, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
             check(journal.edit().putInt("appliedBoot", boot).commit())
         }
@@ -146,8 +151,12 @@ internal class DeviceControls(private val a: LauncherActivity) {
             if (Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1) != level) {
                 check(Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, level))
             }
-            if (Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) != mode) {
-                check(Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode))
+            if (Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) !=
+                mode
+            ) {
+                check(
+                    Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+                )
             }
         }
     }

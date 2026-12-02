@@ -55,7 +55,8 @@ import androidx.compose.ui.unit.dp
     Icon(painterResource(icon), description, Modifier.size(24.dp))
 }
 
-@Composable internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: () -> Unit) {
+@Composable
+internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = if (summary.isEmpty()) null else ({ Text(summary, maxLines = 2) }),
