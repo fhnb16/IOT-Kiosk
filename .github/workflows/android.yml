@@ -71,26 +71,46 @@ jobs:
           [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "VN=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "VC=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      - name: Build signed APKs
+      - name: Generate release notes
+        run: |
+          last=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
+          git log --no-merges --pretty='format:- %s' "${last:+$last..}HEAD" > "$RUNNER_TEMP/notes.md"
+      - name: Build release APKs
+        id: release-build
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          : "${KEYSTORE_BASE64:?Set release signing secrets in repository settings}"
-          umask 077
-          export KEYSTORE_FILE="$RUNNER_TEMP/iot-release.jks"
-          trap 'rm -f -- "$KEYSTORE_FILE"' EXIT
-          printf %s "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          if [[ -n "${KEYSTORE_BASE64:-}" && -n "${KEYSTORE_PASSWORD:-}" && -n "${KEY_ALIAS:-}" && -n "${KEY_PASSWORD:-}" ]]; then
+            umask 077
+            export KEYSTORE_FILE="$RUNNER_TEMP/iot-release.jks"
+            trap 'rm -f -- "$KEYSTORE_FILE"' EXIT
+            printf %s "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "${KEYSTORE_BASE64:-}" && -z "${KEYSTORE_PASSWORD:-}" && -z "${KEY_ALIAS:-}" && -z "${KEY_PASSWORD:-}" ]]; then
+            echo "::notice::Release signing secrets are not configured; building unsigned APKs."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Configure all four release signing secrets or leave all of them empty."
+            exit 1
+          fi
           bash gradlew :app:assembleRelease -PversionName="$VN" -PversionCode="$VC"
-      - name: Verify and package
+      - name: Verify and package signed release
+        if: steps.release-build.outputs.signed == 'true'
         run: |
-          last=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
-          git log --no-merges --pretty='format:- %s' "${last:+$last..}HEAD" > "$RUNNER_TEMP/notes.md"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           python3 scripts/release_meta.py --version "$VN" --code "$VC" --apksigner "$tools/apksigner" --aapt "$tools/aapt" --notes "$RUNNER_TEMP/notes.md" --destination dist
+      - name: Publish unsigned prerelease
+        if: steps.release-build.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(app/build/outputs/apk/*/release/*.apk app/build/outputs/mapping/*Release/mapping.txt)
+          gh release create "v$VN-unsigned" "${files[@]}" --target "$GITHUB_SHA" --title "IOT Kiosk $VN (unsigned)" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
       - name: Publish stable release
+        if: steps.release-build.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v$VN" dist/* --target "$GITHUB_SHA" --title "IOT Kiosk $VN" --notes-file "$RUNNER_TEMP/notes.md"
