@@ -100,10 +100,10 @@ internal class FeatureSettings(
             headlineContent = { Text(title) },
             leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
             modifier = Modifier.fillMaxWidth().selectable(
-                selected,
-                enabled,
-                Role.RadioButton,
-                choose
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = choose
             )
         )
     }

@@ -31,7 +31,7 @@ DOM_SOURCE
 function command(payload) {
     app.onmessage({data: JSON.stringify(payload)});
 }
-window.addEventListener("load", () => {
+window.addEventListener("load", async () => {
     const result = document.querySelector("#result");
     const check = (condition, label) => { if (!condition) throw new Error(label); };
     const scope = {urlPattern: "https://iot.yandex.ru/dashboard*"};
@@ -65,15 +65,52 @@ window.addEventListener("load", () => {
         check(event.defaultPrevented && selection && selection.bindingSuggestion, "interactive picker");
         command({type: "tree", selector: "#rooms"});
         check(messages.some(value => value.type === "tree" && value.count === 2), "lazy DOM tree");
+        const pageOrigin = "https://iot.yandex.ru";
+        const promo = document.querySelector("#promo");
+        const styleConfig = {
+            [pageOrigin]: {enabled: true, css: "#promo { padding: 14px; }"},
+            "https://other.example": {enabled: true, css: "#promo { margin: 40px; }"}
+        };
+        command({type:"config", customStyles:styleConfig});
+        check(getComputedStyle(promo).marginTop === "0px", "other-origin CSS excluded");
+        const ready = messages.find(value => value.type === "ready");
+        check(ready.customCss === (mode !== "legacy"), "CSS capability");
+        if (mode !== "legacy") {
+            check(getComputedStyle(promo).paddingTop === "14px", "saved scoped CSS");
+            command({type:"cssPreview", origin:pageOrigin, css:"#promo { padding: 21px; }"});
+            check(getComputedStyle(promo).paddingTop === "21px", "preview CSS");
+            command({type:"cssPreview", origin:"https://another.example", css:"#promo { padding: 44px; }"});
+            check(getComputedStyle(promo).paddingTop === "21px", "foreign preview blocked");
+            for (const unsafe of [
+                "#promo { background: url(https://example.invalid/a); }",
+                "#promo { color: u\\72l(https://example.invalid/a); }",
+                "@import 'https://example.invalid/a.css';"
+            ]) {
+                command({type:"cssPreview", origin:pageOrigin, css:unsafe});
+                check(getComputedStyle(promo).paddingTop === "21px", "network CSS blocked");
+            }
+            command({type:"cssCancel"});
+            check(getComputedStyle(promo).paddingTop === "14px", "discard CSS preview");
+            command({type:"cssPreview", origin:pageOrigin, css:"#promo { padding: 21px; }"});
+            fixtureLocation.href = pageOrigin + "/other";
+            fixtureLocation.pathname = "/other";
+            window.dispatchEvent(new PopStateEvent("popstate"));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            check(getComputedStyle(promo).paddingTop === "14px", "route change drops CSS preview");
+        } else {
+            check(getComputedStyle(promo).paddingTop === "0px", "legacy custom CSS disabled");
+        }
         const secret = document.createElement("input");
         secret.type = "password";
         secret.value = "private";
         document.body.appendChild(secret);
         const previous = messages.length;
-        command({type: "config", bindings: [binding]});
+        command({type: "config", bindings: [binding], customStyles:styleConfig});
         command({type: "select", selector: "#rooms"});
         command({type: "tree", selector: "#rooms"});
-        check(messages.length === previous, "suppress DOM observations on auth form");
+        check(messages.slice(previous).every(event => event.type === "styleCapability" && !event.customCss),
+            "suppress DOM observations on auth form");
+        check(getComputedStyle(promo).paddingTop === "0px", "auth disables custom CSS");
         result.textContent = "PASS";
     } catch (error) {
         result.textContent = "FAIL " + error.message;

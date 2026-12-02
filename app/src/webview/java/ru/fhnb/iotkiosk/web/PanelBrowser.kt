@@ -17,6 +17,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
@@ -30,6 +33,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private var web: WebView? = null
     private var startedUrl: String? = null
     private var reply: JavaScriptReplyProxy? = null
+    private var customCss by mutableStateOf(false)
     private var documentScript: ScriptHandler? = null
     private var bridgeRegistered = false
     private var fullscreen: View? = null
@@ -100,6 +104,9 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         val channel = reply ?: return false
         return runCatching { channel.postMessage(command.toString()) }.isSuccess
     }
+
+    fun customStylesAvailable(): Boolean = reply != null && customCss &&
+        state.allowed(state.currentUrl) && !state.isLoginPage(state.currentUrl)
 
     fun setAppearance(userAgent: String?, textZoom: Int) {
         ua = userAgent
@@ -223,7 +230,10 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
                 runCatching { JSONObject(payload) }.getOrNull() ?: return@addWebMessageListener
             if (data.optString("type") == "ready") {
                 reply = proxy
+                customCss = data.optBoolean("customCss")
                 sendDomCommand(state.configForPage().put("visible", active))
+            } else if (data.optString("type") == "styleCapability") {
+                customCss = data.optBoolean("customCss")
             } else {
                 state.domEvent(data)
             }
@@ -240,7 +250,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         ) {
             return
         }
-        val config = JSONObject.quote(state.configForPage().toString())
+        val config = JSONObject.quote(state.configForPage(includeCustomStyles = false).toString())
             .replace("\u2028", "\\u2028")
             .replace("\u2029", "\\u2029")
         documentScript = WebViewCompat.addDocumentStartJavaScript(

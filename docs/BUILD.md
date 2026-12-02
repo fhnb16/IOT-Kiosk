@@ -36,10 +36,10 @@ adb -s 192.168.1.189:5555 shell am start -n ru.fhnb.iotkiosk.debug/ru.fhnb.iotki
 Для release-вариантов Gradle получает `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` и `KEY_PASSWORD` из окружения процесса сборки. Production-ключ и его резервную копию хранит владелец. Пакет подписанного релиза имеет ID `ru.fhnb.iotkiosk`. Debug устанавливается рядом с ним.
 
 ```sh
-bash gradlew :app:assembleRelease -PversionName=0.1.0.42 -PversionCode=10042 -PupdateRepository=fhnb16/IOTKiosk
+bash gradlew :app:assembleRelease -PversionName=0.1.0.42 -PversionCode=10042
 ```
 
-Локальный исходный адрес проверки обновлений соответствует ТЗ, `fhnb16/IOTKiosk`. Workflow передаёт имя репозитория, где выполняется сборка, через `-PupdateRepository`. Это учитывает дефис в имени текущего origin, `fhnb16/IOT-Kiosk`.
+Локальная и CI-сборки получают стабильные обновления из `fhnb16/IOT-Kiosk`. Настройка `-PupdateRepository=владелец/репозиторий` позволяет явно выбрать собственный источник при отдельной сборке.
 
 GitHub Actions собирает debug-варианты и запускает проверки на push и pull request. Push владельца в `master` после успешных проверок собирает стабильный релиз и публикует его с тегом `v<base>.<run_number>`. Значение versionCode равно `10000 + run_number`. Для публикации нужны секреты репозитория `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` и разрешение Actions на запись релизов. При отсутствии ключа публикация завершается ошибкой. Для физической проверки debug-артефакты скачиваются из соответствующего запуска Actions.
 

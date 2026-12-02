@@ -44,6 +44,10 @@ internal class BrowserState(
 
     private var online = false
     private var retryOnNetwork = false
+    private val pageRetry get() = activity.getSharedPreferences(
+        "panel",
+        0
+    ).getBoolean("pageRetry", true)
     private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -52,7 +56,7 @@ internal class BrowserState(
                 if (released) return@post
                 val restored = !online && validated
                 online = validated
-                if (restored && failed && retryOnNetwork) {
+                if (restored && failed && retryOnNetwork && pageRetry) {
                     retryOnNetwork = false
                     currentUrl?.let {
                         requested(it)
@@ -140,10 +144,10 @@ internal class BrowserState(
         onEvent(reason)
         show(reason)
         val url = currentUrl ?: return
-        if (recoverable && retryIndex < delays.size) {
+        if (recoverable && (crashed || pageRetry) && retryIndex < delays.size) {
             val delay = if (crashed && retryIndex == 0) 0 else delays[retryIndex]
             retryIndex++
-            schedule(delay) { retry(url) }
+            schedule(delay) { if (crashed || pageRetry) retry(url) }
         }
     }
 
@@ -152,12 +156,24 @@ internal class BrowserState(
         error("Renderer stopped", crashed = true)
     }
 
-    fun configForPage(): JSONObject = JSONObject(configuration.toString()).put("type", "config")
+    fun configForPage(includeCustomStyles: Boolean = true): JSONObject {
+        val config = JSONObject(configuration.toString()).put("type", "config")
+        val styles = config.remove("customStyles") as? JSONObject
+        val exact = origin(currentUrl)
+        if (includeCustomStyles && exact != null && !isLoginPage(currentUrl)) {
+            styles?.optJSONObject(exact)?.let {
+                config.put("customStyles", JSONObject().put(exact, it))
+            }
+        }
+        return config
+    }
 
     fun domEvent(data: JSONObject) {
         if (isLoginPage(currentUrl)) return
         val type = data.optString("type")
-        if (type !in setOf("selection", "rules", "bindings", "tree", "rollback")) return
+        if (type !in setOf("selection", "rules", "bindings", "tree", "rollback", "styleRejected")) {
+            return
+        }
         val payload = data.toString()
         val now = SystemClock.elapsedRealtime()
         if (payload.length <= 24_576 && now - (lastDomEvent[type] ?: -80) >= 80) {

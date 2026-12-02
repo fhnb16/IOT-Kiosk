@@ -54,32 +54,32 @@ internal fun LauncherHome(a: LauncherActivity) {
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     a.t("Дом", "Home"),
                     style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(vertical = 4.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
                 HomePanel(a, now)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalButton(
                         onClick = { a.show(Page.APPS) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) {
                         Text(a.t("Приложения", "Apps"))
                     }
                     OutlinedButton(
                         onClick = { a.drawer = true },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) {
                         Text(a.t("Управление", "Controls"))
                     }
@@ -99,10 +99,10 @@ internal fun LauncherHome(a: LauncherActivity) {
                         Text(
                             a.t(
                                 "Откройте «Действия» у приложения в каталоге",
-                                "Open an app’s Actions in the catalog",
-                            ),
+                                "Open an app’s Actions in the catalog"
+                            )
                         )
-                    },
+                    }
                 )
             }
         }
@@ -116,7 +116,7 @@ internal fun LauncherHome(a: LauncherActivity) {
             items(
                 items = shortcuts.distinct(),
                 key = { "shortcut:$it" },
-                span = { GridItemSpan(maxLineSpan) },
+                span = { GridItemSpan(maxLineSpan) }
             ) { url ->
                 ShortcutRow(a, url)
             }
@@ -147,9 +147,9 @@ internal fun LauncherHome(a: LauncherActivity) {
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    },
+                    }
                 )
             }
         }
@@ -169,28 +169,28 @@ private fun HomePanel(a: LauncherActivity, now: ZonedDateTime) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 now.format(date),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 now.format(time),
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.primary
             )
             Text(
                 Uri.parse(a.options.url).host.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
             Button(
                 onClick = { a.show(Page.WEB) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text(a.t("Открыть веб-панель", "Open web panel"))
             }
@@ -227,7 +227,7 @@ private fun HomeSection(title: String) {
     Text(
         title,
         Modifier.padding(top = 8.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMedium
     )
 }
 
@@ -249,6 +249,6 @@ private fun ShortcutRow(a: LauncherActivity, url: String) {
         modifier = Modifier.clickable {
             a.show(Page.WEB)
             a.browser().load(url)
-        },
+        }
     )
 }

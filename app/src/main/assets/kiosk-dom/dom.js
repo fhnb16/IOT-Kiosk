@@ -23,6 +23,21 @@
         "input[autocomplete~=one-time-code]", "input[name=otp i]", "input[name=totp i]", "input[name=pin i]"
     ].join(",");
     const formFields = "input,textarea,select,[contenteditable=true]";
+    const styleProperties = new Set((
+        "display visibility opacity color background-color color-scheme font-family font-size " +
+        "font-weight font-style line-height letter-spacing text-align text-decoration " +
+        "text-transform white-space word-break overflow-wrap text-overflow " +
+        "width height min-width max-width min-height max-height aspect-ratio box-sizing " +
+        "margin margin-top margin-right margin-bottom margin-left padding padding-top " +
+        "padding-right padding-bottom padding-left gap row-gap column-gap overflow " +
+        "overflow-x overflow-y border border-width border-style border-color border-radius " +
+        "outline outline-color outline-style outline-width box-shadow flex flex-direction " +
+        "flex-wrap flex-grow flex-shrink flex-basis order align-items align-content align-self " +
+        "justify-items justify-content justify-self grid grid-template-columns " +
+        "grid-template-rows grid-auto-columns grid-auto-rows grid-auto-flow grid-column " +
+        "grid-row place-items place-content object-fit object-position pointer-events"
+    ).split(" "));
+    const styleFunctions = new Set("rgb rgba hsl hsla calc min max clamp repeat minmax fit-content".split(" "));
     const loginSegments = /^(auth|accounts|login|passport|sso|oauth2?|signin|sign-in|otp|mfa|password|authorize|challenge)$/i;
     const removed = [];
     const missed = new Map();
@@ -50,6 +65,11 @@
     let mutationFrame = 0;
     let paused = false;
     let observer = null;
+    let stylePreview = null;
+    let blockedStyle = null;
+    let lastCapability = null;
+    let styleSource = null;
+    let validatedStyle = "";
 
     function loginPage() {
         return loginSegments.test(location.hostname.split(".")[0]) ||
@@ -57,6 +77,67 @@
                 try { return loginSegments.test(decodeURIComponent(part)); } catch (_) { return true; }
             }) ||
             Boolean(document.querySelector(secretFields));
+    }
+
+    function styleOrigin() {
+        return location.origin || new URL(location.href).origin;
+    }
+
+    function checkedStyle(source) {
+        if (!supportsIs || typeof source !== "string" || source.length > 6000 ||
+            /[@\\]/.test(source) || source.includes("/*") || source.includes("*/")) return "";
+        let cursor = 0;
+        const rules = [];
+        while (source.slice(cursor).trim()) {
+            const open = source.indexOf("{", cursor);
+            const close = source.indexOf("}", open + 1);
+            if (open <= cursor || close <= open || rules.length >= 40) return "";
+            const selector = source.slice(cursor, open).trim();
+            if (!selector || selector.length > 240 || /[{};|<]/.test(selector) || selector.includes("::")) return "";
+            try { document.querySelector(selector); } catch (_) { return ""; }
+            const declarations = source.slice(open + 1, close).split(";").map(value => value.trim()).filter(Boolean);
+            if (!declarations.length || declarations.length > 32) return "";
+            const declarationsCss = [];
+            for (const declaration of declarations) {
+                const colon = declaration.indexOf(":");
+                if (colon < 1) return "";
+                const property = declaration.slice(0, colon).trim().toLowerCase();
+                const value = declaration.slice(colon + 1).trim();
+                if (!styleProperties.has(property) || !value || value.length > 256 ||
+                    !/^[a-z0-9 #.,%()+*/!_\t\r\n-]+$/i.test(value)) return "";
+                let depth = 0;
+                for (let index = 0; index < value.length; index++) {
+                    if (value[index] === "(") {
+                        const name = /([a-z-]+)\s*$/i.exec(value.slice(0, index));
+                        if (!name || !styleFunctions.has(name[1].toLowerCase())) return "";
+                        depth++;
+                    }
+                    if (value[index] === ")" && --depth < 0) return "";
+                }
+                if (depth !== 0) return "";
+                const plainValue = value.replace(/\s*!\s*important\s*$/i, "").trim();
+                if (!CSS.supports(property, plainValue)) return "";
+                declarationsCss.push(property + ":" + value);
+            }
+            rules.push(":is(" + selector + ")" + excludeProtected + "{" + declarationsCss.join(";") + "}");
+            cursor = close + 1;
+        }
+        return rules.join("\n");
+    }
+
+    function pageStyle() {
+        const saved = config.customStyles && config.customStyles[styleOrigin()];
+        return stylePreview !== null ? stylePreview : saved && saved.enabled === true ? saved.css : "";
+    }
+
+    function writableStyle(authentication) {
+        return supportsIs && !authentication && (!style || !style.isConnected || Boolean(style.sheet));
+    }
+
+    function reportStyleCapability(available) {
+        if (lastCapability === available) return;
+        lastCapability = available;
+        report("styleCapability", {customCss: available});
     }
 
     function textOf(node, maximum) {
@@ -116,6 +197,7 @@
     function applyRules() {
         if (!document.documentElement || paused || document.hidden) return;
         const authentication = loginPage();
+        const styleAvailable = writableStyle(authentication);
         const active = config.enabled === false || authentication ? [] : (config.rules || []).slice(0, 100).filter(rule =>
             rule && rule.enabled !== false && allowedActions.includes(rule.action) && !blocked.has(rule.id) &&
             scopeMatches(rule.scope && rule.scope.urlPattern)
@@ -126,6 +208,7 @@
         if (authentication) {
             picker = false;
             selected = null;
+            stylePreview = null;
             clearHighlight();
         }
         for (let index = removed.length - 1; index >= 0; index--) {
@@ -183,12 +266,23 @@
         if (config.showHidden) sheet.splice(0, sheet.length, ...sheet.map(css =>
             css.slice(0, css.indexOf("{")) + "{outline:2px dashed orange!important}"
         ));
+        const custom = styleAvailable ? pageStyle() : "";
+        if (custom && custom !== blockedStyle && config.enabled !== false) {
+            if (custom !== styleSource) {
+                styleSource = custom;
+                validatedStyle = checkedStyle(custom);
+                if (!validatedStyle) report("styleRejected", {});
+            }
+            if (validatedStyle) sheet.push(validatedStyle);
+            if (!document.body && validatedStyle) safetyCheckPending = true;
+        }
         if (!style || !style.isConnected) {
             style = document.createElement("style");
             style.setAttribute(marker, "rules");
             document.documentElement.appendChild(style);
             structuralChange = true;
         }
+        reportStyleCapability(writableStyle(authentication));
         const css = sheet.join("\n");
         const checkDeferredSafety = safetyCheckPending && document.readyState !== "loading";
         if (css !== ruleCss || toRemove.length || structuralChange || checkDeferredSafety) {
@@ -208,6 +302,7 @@
                 style.textContent = structuralChange ? "" : previous;
                 undoRemovals();
                 blocked = new Set(active.map(rule => rule.id));
+                blockedStyle = custom || null;
                 ruleCss = style.textContent;
                 report("rollback", {reason: "visibleArea"});
                 return;
@@ -395,6 +490,8 @@
     function routeChanged() {
         if (lastRoute === location.href) return;
         lastRoute = location.href;
+        stylePreview = null;
+        blockedStyle = null;
         blocked.clear();
         missed.clear();
         stale.clear();
@@ -405,7 +502,7 @@
 
     function startObserver() {
         if (observer || !document.documentElement || paused || document.hidden) return;
-        if (!(config.rules || []).length && !(config.bindings || []).length) return;
+        if (!(config.rules || []).length && !(config.bindings || []).length && !pageStyle()) return;
         observer = new MutationObserver(records => {
             if (records.some(record => {
                 const element = record.target.nodeType === 1 ? record.target : record.target.parentElement;
@@ -433,6 +530,8 @@
                     unstableClasses: Array.isArray(data.unstableClasses) ? data.unstableClasses : []
                 });
                 paused = data.visible === false;
+                stylePreview = null;
+                blockedStyle = null;
                 blocked.clear();
                 missed.clear();
                 stale.clear();
@@ -441,6 +540,22 @@
                 applyRules();
                 startObserver();
                 updateBindings();
+                break;
+            case "cssPreview":
+                if (data.origin !== styleOrigin() || typeof data.css !== "string") return;
+                if (data.css.trim() && !checkedStyle(data.css)) {
+                    report("styleRejected", {});
+                    return;
+                }
+                stylePreview = data.css;
+                blockedStyle = null;
+                applyRules();
+                startObserver();
+                break;
+            case "cssCancel":
+                stylePreview = null;
+                blockedStyle = null;
+                applyRules();
                 break;
             case "visibility":
                 paused = data.visible === false;
@@ -530,5 +645,5 @@
         }
     }
     routeChanged();
-    report("ready", {});
+    report("ready", {customCss: writableStyle(loginPage())});
 })();

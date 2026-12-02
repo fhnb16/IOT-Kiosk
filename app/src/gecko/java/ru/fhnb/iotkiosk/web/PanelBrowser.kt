@@ -3,6 +3,9 @@ package ru.fhnb.iotkiosk.web
 import android.app.Activity
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -24,6 +27,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private var runtime: GeckoRuntime? = null
     private var extension: WebExtension? = null
     private var port: WebExtension.Port? = null
+    private var customCss by mutableStateOf(false)
     private var canGoBack = false
     private var fullscreen = false
     private var active = true
@@ -81,6 +85,13 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             return false
         }
         return runCatching { channel.postMessage(command) }.isSuccess
+    }
+
+    fun customStylesAvailable(): Boolean {
+        val channel = port ?: return false
+        return customCss && state.allowed(channel.sender.url) &&
+            state.origin(channel.sender.url) == state.origin(state.currentUrl) &&
+            !state.isLoginPage(state.currentUrl)
     }
 
     fun setAppearance(userAgent: String?, textZoom: Int) {
@@ -191,6 +202,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             }
             val previous = port
             port = newPort
+            customCss = false
             previous?.disconnect()
             newPort.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, source: WebExtension.Port) {
@@ -201,9 +213,14 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
                     }
                     val json = message as? JSONObject ?: return
                     if (json.optString("type") == "ready") {
+                        customCss = json.optBoolean("customCss")
                         pendingDomConfig = !sendDomCommand(domConfiguration())
                     } else if (state.origin(sender.url) == state.origin(state.currentUrl)) {
-                        state.domEvent(json)
+                        if (json.optString("type") == "styleCapability") {
+                            customCss = json.optBoolean("customCss")
+                        } else {
+                            state.domEvent(json)
+                        }
                     }
                 }
 

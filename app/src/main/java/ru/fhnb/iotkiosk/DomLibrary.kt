@@ -12,6 +12,8 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
     }.getOrDefault(JSONObject())
         private set
     private val undo = ArrayDeque<String>()
+    private val styleUndo = ArrayDeque<Pair<String, JSONObject?>>()
+    private val styleDrafts = LinkedHashMap<String, Pair<String, Boolean>>()
     private var lastSave = 0L
     private val values = runCatching {
         JSONObject(prefs.getString("values", "{}")!!)
@@ -21,6 +23,7 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
     companion object {
         fun validate(new: JSONObject) {
             require(new.toString().length <= 128_000)
+            ScopedCss.validate(new)
             for (key in listOf("rules", "bindings")) {
                 if (!new.has(key)) continue
                 val items = new.getJSONArray(key)
@@ -63,6 +66,48 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
         commit(JSONObject(it))
         true
     } ?: false
+
+    fun replaceCustomStyle(host: String, css: String, enabled: Boolean) {
+        val previous = config.optJSONObject(ScopedCss.KEY)?.optJSONObject(host)
+        val next = if (css.isBlank()) null else JSONObject().put("css", css).put("enabled", enabled)
+        if (previous?.toString() == next?.toString()) return
+        val copy = withStyle(host, next)
+        validate(copy)
+        if (styleUndo.size == 20) styleUndo.removeFirst()
+        styleUndo.addLast(host to previous)
+        commit(copy)
+    }
+
+    fun styleDraft(host: String?) = host?.let(styleDrafts::get)
+
+    fun storeStyleDraft(host: String?, css: String, enabled: Boolean) {
+        if (host == null) return
+        if (host !in styleDrafts && styleDrafts.size >= 16) {
+            styleDrafts.remove(styleDrafts.keys.first())
+        }
+        styleDrafts[host] = css to enabled
+    }
+
+    fun clearStyleDraft(host: String?) {
+        if (host != null) styleDrafts.remove(host)
+    }
+
+    fun undoCustomStyle(host: String): Boolean {
+        val index = styleUndo.indexOfLast { it.first == host }
+        if (index < 0) return false
+        val copy = withStyle(host, styleUndo[index].second)
+        validate(copy)
+        styleUndo.removeAt(index)
+        commit(copy)
+        return true
+    }
+
+    private fun withStyle(host: String, style: JSONObject?): JSONObject {
+        val next = JSONObject(config.toString())
+        val entries = next.optJSONObject(ScopedCss.KEY) ?: JSONObject()
+        if (style == null) entries.remove(host) else entries.put(host, style)
+        return next.put(ScopedCss.KEY, entries)
+    }
     fun add(selection: JSONObject, url: String, bind: Boolean) {
         val scope = origin(url) + java.net.URI(url).rawPath.orEmpty().ifEmpty { "/" } + "*"
         val next = JSONObject(config.toString())

@@ -4,7 +4,7 @@ plugins {
 }
 
 val releaseKey = providers.environmentVariable("KEYSTORE_FILE").orNull
-val updateRepo = providers.gradleProperty("updateRepository").getOrElse("fhnb16/IOTKiosk")
+val updateRepo = providers.gradleProperty("updateRepository").getOrElse("fhnb16/IOT-Kiosk")
 require(updateRepo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
 
 android {

@@ -116,6 +116,7 @@ internal class LanController(
 
         private fun validateDom(dom: JSONObject) {
             require(dom.toString().length <= 128_000) { "dom" }
+            ScopedCss.validate(dom)
             for (key in listOf("enabled", "showHidden", "dark")) {
                 if (dom.has(key)) require(dom.get(key) is Boolean) { key }
             }

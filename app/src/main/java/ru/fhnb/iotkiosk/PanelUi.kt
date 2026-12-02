@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,8 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +78,13 @@ private val night =
         surfaceVariant = Color(
             0xff2a2e2c
         ),
+        surfaceContainerLow = Color(0xff1d2420),
+        surfaceContainer = Color(0xff232c26),
+        surfaceContainerHigh = Color(0xff2b352d),
+        surfaceContainerHighest = Color(0xff354038),
+        primaryContainer = Color(0xff284f3d),
+        onPrimaryContainer = Color(0xffc7edd6),
+        outlineVariant = Color(0xff424e45),
         onSurface = Color(0xffedf1ee), onSurfaceVariant = Color(0xffb7bfba)
     )
 private val day = lightColorScheme(
@@ -87,6 +94,11 @@ private val day = lightColorScheme(
     onSecondaryContainer = Color(0xff22342b),
     surface = Color(0xfffafbf9),
     surfaceVariant = Color(0xffe3e7e4),
+    surfaceContainerLow = Color(0xfff1f5f0),
+    surfaceContainer = Color(0xffe8eee8),
+    surfaceContainerHigh = Color(0xffe0e8e1),
+    primaryContainer = Color(0xffbfebd2),
+    onPrimaryContainer = Color(0xff143c2e),
     onSurface = Color(0xff202722)
 )
 
@@ -172,7 +184,9 @@ private val day = lightColorScheme(
 
                     a.drawer -> a.drawer = false
 
-                    a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() -> a.settingsSection = ""
+                    a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() ->
+                        a.settingsSection =
+                            ""
 
                     a.mode == "SAFEMODE" -> Unit
 
@@ -208,20 +222,25 @@ private val day = lightColorScheme(
                 contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
             )
         }
-        if (a.browserVisible) key(a.mode, a.options.gestures, a.browserGeneration) {
-            AndroidView(factory = {
-                val browser = a.browser()
-                (browser.view.parent as? ViewGroup)?.removeView(browser.view)
-                if (a.mode != "KIOSK" && a.options.gestures) {
-                    PanelControls(
-                        a, { a.drawer = true }, { if (!browser.back()) a.drawer = true },
-                        { a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB) },
-                        { a.display.assistant() }, { a.display.black() }
-                    ).host(browser.view)
-                } else {
-                    FrameLayout(it).apply { addView(browser.view) }
-                }
-            }, modifier = Modifier.fillMaxSize())
+        if (a.browserVisible) {
+            key(a.mode, a.options.gestures, a.browserGeneration) {
+                AndroidView(factory = {
+                    val browser = a.browser()
+                    (browser.view.parent as? ViewGroup)?.removeView(browser.view)
+                    if (a.mode != "KIOSK" && a.options.gestures) {
+                        PanelControls(
+                            a,
+                            { a.drawer = true },
+                            { if (!browser.back()) a.drawer = true },
+                            { a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB) },
+                            { a.display.assistant() },
+                            { a.display.black() }
+                        ).host(browser.view)
+                    } else {
+                        FrameLayout(it).apply { addView(browser.view) }
+                    }
+                }, modifier = Modifier.fillMaxSize())
+            }
         }
         if (a.mode != "KIOSK" && a.browserVisible) {
             androidx.compose.material3.FilledTonalIconButton(
@@ -268,7 +287,8 @@ private val day = lightColorScheme(
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable internal fun SheetPage(
+@Composable
+internal fun SheetPage(
     a: LauncherActivity,
     title: String,
     back: Boolean = true,
@@ -278,21 +298,32 @@ private val day = lightColorScheme(
         androidx.compose.material3.TopAppBar(
             title = { Text(title, style = MaterialTheme.typography.titleLarge) },
             navigationIcon = {
-                if (back) androidx.compose.material3.IconButton(onClick = {
-                    when {
-                        a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() -> a.settingsSection = ""
-                        a.page in listOf(Page.RULES, Page.DIAGNOSTICS) -> a.show(Page.SETTINGS)
-                        else -> a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
-                    }
-                }) { PanelIcon(R.drawable.ic_panel_back, a.t("Назад", "Back")) }
+                if (back) {
+                    androidx.compose.material3.IconButton(onClick = {
+                        when {
+                            a.page == Page.SETTINGS && a.settingsSection.isNotEmpty() ->
+                                a.settingsSection =
+                                    ""
+
+                            a.page in listOf(Page.RULES, Page.DIAGNOSTICS) -> a.show(Page.SETTINGS)
+
+                            else -> a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
+                        }
+                    }) { PanelIcon(R.drawable.ic_panel_back, a.t("Назад", "Back")) }
+                }
             },
             windowInsets = WindowInsets(0, 0, 0, 0)
         )
         key(a.page, a.settingsSection) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.fillMaxSize().verticalScroll(
+                    rememberScrollState()
+                ).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) { content(); Spacer(Modifier.height(24.dp)) }
+            ) {
+                content()
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }

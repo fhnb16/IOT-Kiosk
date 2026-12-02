@@ -98,8 +98,10 @@ internal fun AppLibrary(a: LauncherActivity) {
         (showHidden || app.id !in hidden) &&
             (!favoriteOnly || app.id in a.favorites) &&
             (folder.isBlank() || folders[app.id] == folder) &&
-            (app.label.contains(search, ignoreCase = true) ||
-                app.component.packageName.contains(search, ignoreCase = true))
+            (
+                app.label.contains(search, ignoreCase = true) ||
+                    app.component.packageName.contains(search, ignoreCase = true)
+                )
     }
     val sorted = if (frequent) {
         visible.sortedByDescending { preferences.getInt("use." + it.id, 0) }
@@ -112,19 +114,19 @@ internal fun AppLibrary(a: LauncherActivity) {
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         a.t("Приложения", "Apps"),
                         Modifier.weight(1f),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall
                     )
                     OutlinedButton(onClick = {
                         a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
@@ -135,13 +137,13 @@ internal fun AppLibrary(a: LauncherActivity) {
                 CatalogSearch(a, query) { query = it }
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
                         selected = favoriteOnly,
                         onClick = { favoriteOnly = !favoriteOnly },
                         label = { Text(a.t("Избранное", "Favorites")) },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     Box {
                         FilterChip(
@@ -151,14 +153,14 @@ internal fun AppLibrary(a: LauncherActivity) {
                                 Text(
                                     folder.ifEmpty { a.t("Фильтры", "Filters") },
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                         DropdownMenu(
                             expanded = filterMenu,
-                            onDismissRequest = { filterMenu = false },
+                            onDismissRequest = { filterMenu = false }
                         ) {
                             DropdownMenuItem(
                                 text = {
@@ -167,7 +169,7 @@ internal fun AppLibrary(a: LauncherActivity) {
                                 onClick = {
                                     folder = ""
                                     filterMenu = false
-                                },
+                                }
                             )
                             folderNames.forEach { name ->
                                 DropdownMenuItem(text = { Text(name) }, onClick = {
@@ -182,13 +184,13 @@ internal fun AppLibrary(a: LauncherActivity) {
                                             a.t("Не показывать скрытые", "Exclude hidden apps")
                                         } else {
                                             a.t("Показать скрытые", "Include hidden apps")
-                                        },
+                                        }
                                     )
                                 },
                                 onClick = {
                                     showHidden = !showHidden
                                     filterMenu = false
-                                },
+                                }
                             )
                             DropdownMenuItem(
                                 text = {
@@ -197,14 +199,14 @@ internal fun AppLibrary(a: LauncherActivity) {
                                             a.t("По названию", "Sort by name")
                                         } else {
                                             a.t("Часто используемые", "Sort by use")
-                                        },
+                                        }
                                     )
                                 },
                                 onClick = {
                                     frequent = !frequent
                                     preferences.edit().putBoolean("frequent", frequent).apply()
                                     filterMenu = false
-                                },
+                                }
                             )
                         }
                     }
@@ -213,7 +215,7 @@ internal fun AppLibrary(a: LauncherActivity) {
                             asList = !asList
                             preferences.edit().putBoolean("list", asList).apply()
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(if (asList) a.t("Сетка", "Grid") else a.t("Список", "List"))
                     }
@@ -229,21 +231,21 @@ internal fun AppLibrary(a: LauncherActivity) {
                                 a.t("Приложения пока недоступны", "No apps available yet")
                             } else {
                                 a.t("Ничего не найдено", "No matching apps")
-                            },
+                            }
                         )
                     },
                     supportingContent = if (a.apps.isNotEmpty()) {
                         { Text(a.t("Измените запрос или фильтры", "Change the query or filters")) }
                     } else {
                         null
-                    },
+                    }
                 )
             }
         }
         items(
             items = sorted,
             key = { it.id },
-            span = { GridItemSpan(if (asList) maxLineSpan else 1) },
+            span = { GridItemSpan(if (asList) maxLineSpan else 1) }
         ) { app ->
             val favorite = app.id in a.favorites
             val isHidden = app.id in hidden
@@ -264,14 +266,14 @@ internal fun AppLibrary(a: LauncherActivity) {
                     } else {
                         null
                     },
-                    trailingContent = { AppActions(a, app) { editing = app } },
+                    trailingContent = { AppActions(a, app) { editing = app } }
                 )
             } else {
                 LauncherAppCard(
                     a,
                     app,
                     label,
-                    actions = { AppActions(a, app) { editing = app } },
+                    actions = { AppActions(a, app) { editing = app } }
                 )
             }
         }
@@ -297,7 +299,7 @@ internal fun AppLibrary(a: LauncherActivity) {
             onRatio = {
                 ratio = (it / 5) * 5
                 a.prefs.edit().putInt("splitRatio", ratio).apply()
-            },
+            }
         )
     }
 }
@@ -330,7 +332,7 @@ private fun CatalogSearch(a: LauncherActivity, query: String, onChange: (String)
                             Offset(size.width * .6f, size.height * .6f),
                             Offset(size.width * .80f, size.height * .80f),
                             pen,
-                            StrokeCap.Round,
+                            StrokeCap.Round
                         )
                     }
                 },
@@ -339,7 +341,7 @@ private fun CatalogSearch(a: LauncherActivity, query: String, onChange: (String)
                         val description = a.t("Очистить поиск", "Clear search")
                         IconButton(
                             onClick = { onChange("") },
-                            modifier = Modifier.semantics { contentDescription = description },
+                            modifier = Modifier.semantics { contentDescription = description }
                         ) {
                             val color = MaterialTheme.colorScheme.onSurfaceVariant
                             Canvas(Modifier.size(20.dp)) {
@@ -351,24 +353,24 @@ private fun CatalogSearch(a: LauncherActivity, query: String, onChange: (String)
                                     Offset(inset, inset),
                                     Offset(end, end),
                                     pen,
-                                    StrokeCap.Round,
+                                    StrokeCap.Round
                                 )
                                 drawLine(
                                     color,
                                     Offset(end, inset),
                                     Offset(inset, end),
                                     pen,
-                                    StrokeCap.Round,
+                                    StrokeCap.Round
                                 )
                             }
                         }
                     }
                 } else {
                     null
-                },
+                }
             )
         },
-        content = {},
+        content = {}
     )
 }
 
@@ -387,7 +389,7 @@ internal fun InstalledAppIcon(a: LauncherActivity, app: AppLink, size: Dp) {
         AndroidView(
             factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
             modifier = modifier,
-            update = { it.setImageDrawable(icon) },
+            update = { it.setImageDrawable(icon) }
         )
     }
 }
@@ -397,7 +399,7 @@ internal fun LauncherAppCard(
     a: LauncherActivity,
     app: AppLink,
     detail: String? = null,
-    actions: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(
@@ -406,14 +408,14 @@ internal fun LauncherAppCard(
                 .clickable { a.launchApp(app) }
                 .padding(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             InstalledAppIcon(a, app, 56.dp)
             Text(
                 app.label,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall
             )
             detail?.let {
                 Text(
@@ -421,7 +423,7 @@ internal fun LauncherAppCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
         }
@@ -451,7 +453,7 @@ private fun AppOptions(
     onClose: () -> Unit,
     onHidden: (Boolean) -> Unit,
     onFolder: (String) -> Unit,
-    onRatio: (Int) -> Unit,
+    onRatio: (Int) -> Unit
 ) {
     var newFolder by remember(app.id) { mutableStateOf(folderName) }
     AlertDialog(
@@ -460,7 +462,7 @@ private fun AppOptions(
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Toggle(a.t("В избранном", "Favorite"), app.id in a.favorites) { a.star(app) }
                 Toggle(a.t("Скрыть из каталога", "Hide from catalog"), hidden, onHidden)
@@ -469,15 +471,15 @@ private fun AppOptions(
                     onValueChange = { newFolder = it.take(40) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(a.t("Папка", "Folder")) },
-                    singleLine = true,
+                    singleLine = true
                 )
                 TextButton(onClick = {
                     runCatching {
                         a.startActivity(
                             Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", app.component.packageName, null),
-                            ),
+                                Uri.fromParts("package", app.component.packageName, null)
+                            )
                         )
                     }.onFailure { a.say(it.javaClass.simpleName) }
                 }) { Text(a.t("О приложении", "App info")) }
@@ -499,7 +501,7 @@ private fun AppOptions(
             }) {
                 Text(a.t("Готово", "Done"))
             }
-        },
+        }
     )
 }
 

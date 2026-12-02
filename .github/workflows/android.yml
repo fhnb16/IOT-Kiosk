@@ -45,7 +45,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.event.repository.fork == false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'fhnb16/IOT-Kiosk'
     needs: [verify, kotlin-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -76,7 +76,7 @@ jobs:
           export KEYSTORE_FILE="$RUNNER_TEMP/iot-release.jks"
           trap 'rm -f -- "$KEYSTORE_FILE"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          bash gradlew :app:assembleRelease -PversionName="$VN" -PversionCode="$VC" -PupdateRepository="$GITHUB_REPOSITORY"
+          bash gradlew :app:assembleRelease -PversionName="$VN" -PversionCode="$VC"
       - name: Verify and package
         run: |
           last=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)

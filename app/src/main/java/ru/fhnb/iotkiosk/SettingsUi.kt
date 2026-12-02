@@ -71,182 +71,339 @@ import org.json.JSONObject
     }
 }
 
+private data class SettingDestination(
+    val key: String,
+    val title: String,
+    val icon: Int,
+    val summary: String
+)
+
 @Composable internal fun SettingsScreen(a: LauncherActivity) {
     val o = a.options
     var url by remember(o.url) { mutableStateOf(o.url) }
     var quick by remember(o.shortcuts) { mutableStateOf(o.shortcuts.joinToString("\n")) }
     var ua by remember(o.customUa) { mutableStateOf(o.customUa) }
     var identity by remember(o.uaMode) { mutableStateOf(o.uaMode) }
-    SheetPage(a, a.t("Настройки", "Settings")) {
-        Section(a.t("Веб-панель", "Web panel"))
-        OutlinedTextField(url, {
-            url = it
-        }, label = {
-            Text(a.t("Стартовый адрес", "Start URL"))
-        }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(quick, {
-            quick = it
-        }, label = {
-            Text(a.t("Быстрые адреса, по одному в строке", "Quick URLs, one per line"))
-        }, modifier = Modifier.fillMaxWidth())
-        Text(
-            a.t(
-                "Адреса из этого списка получают доступ к редактору страницы",
-                "These addresses can use the page editor"
-            ),
-            style = MaterialTheme.typography.bodySmall
+    val destinations = listOf(
+        SettingDestination(
+            "web",
+            a.t("Страница", "Web panel"),
+            R.drawable.ic_panel_web,
+            android.net.Uri.parse(o.url).host.orEmpty()
+        ),
+        SettingDestination(
+            "screen",
+            a.t("Экран", "Display"),
+            R.drawable.ic_panel_display,
+            a.t("Яркость, расписание и пробуждение", "Brightness, schedule and wake")
+        ),
+        SettingDestination(
+            "gestures",
+            a.t("Навигация", "Navigation"),
+            R.drawable.ic_panel_touch,
+            a.t("Краевые жесты, капля и полоска", "Edge gestures, droplet and handle")
+        ),
+        SettingDestination(
+            "assistant",
+            a.t("Ассистент", "Assistant"),
+            R.drawable.ic_panel_assistant,
+            a.t("Страница и высота окна", "Page and sheet height")
+        ),
+        SettingDestination(
+            "saver",
+            a.t("Заставка", "Screensaver"),
+            R.drawable.ic_panel_saver,
+            a.t("Часы, данные и фотографии", "Clock, readings and photos")
+        ),
+        SettingDestination(
+            "weather",
+            a.t("Погода", "Weather"),
+            R.drawable.ic_panel_weather,
+            a.t("Город и источник прогноза", "City and provider")
+        ),
+        SettingDestination(
+            "appearance",
+            a.t("Оформление", "Appearance"),
+            R.drawable.ic_panel_theme,
+            a.t("Тема, масштаб и язык", "Theme, size and language")
+        ),
+        SettingDestination(
+            "kiosk",
+            a.t("Режим и доступ", "Mode and access"),
+            R.drawable.ic_panel_lock,
+            a.t("Домашний экран и PIN", "Home screen and PIN")
+        ),
+        SettingDestination(
+            "profiles",
+            a.t("Профили", "Profiles"),
+            R.drawable.ic_panel_presets,
+            a.t("Пресеты, импорт и экспорт", "Presets, import and export")
+        ),
+        SettingDestination(
+            "lan",
+            a.t("Локальная сеть", "Local network"),
+            R.drawable.ic_panel_lan,
+            a.t("Управление с компьютера", "Manage from your computer")
+        ),
+        SettingDestination(
+            "updates",
+            a.t("Обновления", "Updates"),
+            R.drawable.ic_panel_update,
+            "IOT Kiosk · WebView"
+        ),
+        SettingDestination(
+            "device",
+            a.t("Устройство", "Device"),
+            R.drawable.ic_panel_device,
+            android.os.Build.MODEL
         )
-        Button(onClick = {
-            runCatching {
-                val links = quick.lines().filter(String::isNotBlank).map(::httpsAddress).distinct()
-                require(links.size <= 16)
-                a.applyOptions(o.copy(url = httpsAddress(url), shortcuts = links))
-                a.say(a.t("Адреса сохранены", "Addresses saved"))
+    )
+    val section = a.settingsSection
+    val current = destinations.find { it.key == section }
+    SheetPage(a, current?.title ?: a.t("Настройки", "Settings")) {
+        when (section) {
+            "" -> {
+                listOf(
+                    a.t("Панель", "Panel") to destinations.take(4),
+                    a.t("Персонализация", "Personalization") to destinations.subList(4, 7),
+                    a.t("Система", "System") to destinations.drop(7)
+                ).forEach { (heading, items) ->
+                    Section(heading)
+                    androidx.compose.material3.Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column {
+                            items.forEach { item ->
+                                DestinationRow(item.icon, item.title, item.summary) {
+                                    if (item.key ==
+                                        "device"
+                                    ) {
+                                        a.show(Page.DIAGNOSTICS)
+                                    } else {
+                                        a.settingsSection =
+                                            item.key
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-                .onFailure {
-                    a.say(
+
+            "web" -> {
+                OutlinedTextField(url, {
+                    url = it
+                }, label = {
+                    Text(a.t("Стартовый адрес", "Start URL"))
+                }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(quick, {
+                    quick = it
+                }, label = {
+                    Text(a.t("Быстрые адреса, по одному в строке", "Quick URLs, one per line"))
+                }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    a.t(
+                        "Адреса из этого списка получают доступ к редактору страницы",
+                        "These addresses can use the page editor"
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = {
+                    runCatching {
+                        val links = quick.lines().filter(
+                            String::isNotBlank
+                        ).map(::httpsAddress).distinct()
+                        require(links.size <= 16)
+                        a.applyOptions(o.copy(url = httpsAddress(url), shortcuts = links))
+                        a.say(a.t("Адреса сохранены", "Addresses saved"))
+                    }
+                        .onFailure {
+                            a.say(
+                                a.t(
+                                    "Укажите HTTPS-адрес. Допускается до 16 ссылок.",
+                                    "Enter an HTTPS URL. Up to 16 shortcuts are supported."
+                                )
+                            )
+                        }
+                }) { Text(a.t("Сохранить адреса", "Save addresses")) }
+                Adjust(a.t("Размер текста страницы, %", "Page text size, %"), o.zoom, 50..200) {
+                    a.applyOptions(o.copy(zoom = it))
+                }
+                Choices(
+                    "User-Agent",
+                    listOf(
+                        "android" to "Android",
+                        "desktop" to "Desktop",
+                        "custom" to a.t("Свой", "Custom")
+                    ),
+                    identity
+                ) {
+                    identity = it
+                    if (it != "custom") a.applyOptions(o.copy(uaMode = it))
+                }
+                if (identity == "custom") {
+                    OutlinedTextField(ua, {
+                        ua = it.take(512)
+                    }, label = {
+                        Text("User-Agent")
+                    }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        enabled = ua.isNotBlank() && ua.all {
+                            it.code in 32..126
+                        },
+                        onClick = {
+                            a.applyOptions(o.copy(uaMode = "custom", customUa = ua))
+                        }
+                    ) { Text(a.t("Применить User-Agent", "Apply User-Agent")) }
+                }
+                DestinationRow(
+                    R.drawable.ic_panel_rules,
+                    a.t("Стили и правила", "Styles and rules"),
+                    a.t("Свой CSS и выбор элементов", "Custom CSS and element picker")
+                ) {
+                    a.show(Page.RULES)
+                }
+
+                var auto by remember { mutableStateOf(a.prefs.getBoolean("pageRetry", true)) }
+                Toggle(a.t("Повторять загрузку при ошибке", "Retry page after an error"), auto) {
+                    auto = it
+                    a.prefs.edit().putBoolean("pageRetry", it).apply()
+                }
+            }
+
+            "appearance" -> {
+                Choices(
+                    a.t("Тема", "Theme"),
+                    listOf(
+                        "dark" to a.t("Тёмная", "Dark"),
+                        "light" to a.t("Светлая", "Light"),
+                        "system" to a.t("Системная", "System"),
+                        "amoled" to "AMOLED"
+                    ),
+                    o.theme
+                ) { a.applyOptions(o.copy(theme = it)) }
+                Choices(
+                    a.t("Ориентация", "Orientation"),
+                    listOf(
+                        "auto" to a.t("Авто", "Auto"),
+                        "portrait" to a.t("Книжная", "Portrait"),
+                        "landscape" to a.t("Альбомная", "Landscape")
+                    ),
+                    o.orientation
+                ) {
+                    a.applyOptions(o.copy(orientation = it))
+                }
+                Adjust(a.t("Масштаб интерфейса, %", "Interface scale, %"), o.scale, 80..160) {
+                    a.applyOptions(o.copy(scale = it))
+                }
+                Choices(
+                    a.t("Язык", "Language"),
+                    listOf("ru" to "Русский", "en" to "English"),
+                    o.locale
+                ) {
+                    a.applyOptions(o.copy(locale = it))
+                }
+            }
+
+            "kiosk" -> {
+                Choices(
+                    a.t("Режим", "Mode"),
+                    listOf(
+                        "PANEL" to a.t("Панель", "Panel"),
+                        "LAUNCHER" to a.t("Рабочий стол", "Launcher"),
+                        "KIOSK" to a.t("Киоск", "Kiosk")
+                    ),
+                    a.mode
+                ) {
+                    if (it == "KIOSK") a.prompt = "enterKiosk" else a.changeMode(it)
+                }
+                Action(a.t("Выбрать домашнее приложение", "Choose Home app")) { a.chooseHome() }
+                Action(a.t("Служба системной навигации", "System navigation service")) {
+                    a.system(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                }
+                Toggle(a.t("Жесты и капля", "Gestures and droplet"), o.gestures) {
+                    a.applyOptions(o.copy(gestures = it))
+                }
+                Toggle(a.t("Полноэкранный режим", "Immersive mode"), o.immersive) {
+                    a.applyOptions(o.copy(immersive = it))
+                }
+
+                Action(
+                    if (a.pin.configured) {
                         a.t(
-                            "Укажите HTTPS-адрес. Допускается до 16 ссылок.",
-                            "Enter an HTTPS URL. Up to 16 shortcuts are supported."
+                            "Сменить PIN",
+                            "Change PIN"
                         )
+                    } else {
+                        a.t("Создать PIN", "Set PIN")
+                    }
+                ) {
+                    a.gate {
+                        a.prompt =
+                            "create"
+                    }
+                }
+
+                Action(a.t("Аварийный режим", "Recovery mode")) { a.changeMode("SAFEMODE") }
+            }
+
+            "profiles" -> {
+                Presets(a)
+                Action(a.t("Экспорт настроек и правил", "Export settings and rules")) {
+                    a.exportFile()
+                }
+                Action(a.t("Импорт настроек и правил", "Import settings and rules")) {
+                    a.importFile()
+                }
+            }
+
+            "lan" -> {
+                if (a.lanInfo.isBlank()) {
+                    Action(a.t("Открыть доступ по LAN", "Open LAN access")) {
+                        a.prompt =
+                            "lan"
+                    }
+                } else {
+                    SelectionContainer {
+                        Text(a.lanInfo, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Action(a.t("Закрыть доступ по LAN", "Close LAN access")) { a.stopLan() }
+                }
+            }
+
+            "updates" -> {
+                Action(a.t("Проверить обновления", "Check for updates")) { a.checkUpdate() }
+                UpdateScheduleControls()
+                ru.fhnb.iotkiosk.features.WebViewUpdates(a)
+                a.release?.let { update ->
+                    Action(
+                        a.t(
+                            "Скачать",
+                            "Download"
+                        ) + " " + update.name + " · " + (update.asset.size / 1048576) + " MiB"
+                    ) {
+                        a.getUpdate()
+                    }
+                }
+                if (a.verified !=
+                    null
+                ) {
+                    Action(a.t("Установить проверенный APK", "Install verified APK")) {
+                        a.installUpdate()
+                    }
+                }
+                if (a.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (a.message.isNotBlank()) {
+                    Text(
+                        a.message,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
-        }) { Text(a.t("Сохранить адреса", "Save addresses")) }
-        Adjust(a.t("Размер текста страницы, %", "Page text size, %"), o.zoom, 50..200) {
-            a.applyOptions(o.copy(zoom = it))
-        }
-        Choices(
-            "User-Agent",
-            listOf(
-                "android" to "Android",
-                "desktop" to "Desktop",
-                "custom" to a.t("Свой", "Custom")
-            ),
-            identity
-        ) {
-            identity = it
-            if (it != "custom") a.applyOptions(o.copy(uaMode = it))
-        }
-        if (identity == "custom") {
-            OutlinedTextField(ua, {
-                ua = it.take(512)
-            }, label = {
-                Text("User-Agent")
-            }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(
-                enabled = ua.isNotBlank() && ua.all {
-                    it.code in 32..126
-                },
-                onClick = {
-                    a.applyOptions(o.copy(uaMode = "custom", customUa = ua))
-                }
-            ) { Text(a.t("Применить User-Agent", "Apply User-Agent")) }
-        }
-        Action(a.t("Правила и данные страницы", "Page rules and data")) { a.show(Page.RULES) }
-        Presets(a)
-        Section(a.t("Режим работы", "Operating mode"))
-        Choices(
-            a.t("Режим", "Mode"),
-            listOf(
-                "PANEL" to a.t("Панель", "Panel"),
-                "LAUNCHER" to a.t("Рабочий стол", "Launcher"),
-                "KIOSK" to a.t("Киоск", "Kiosk")
-            ),
-            a.mode
-        ) {
-            if (it == "KIOSK") a.prompt = "enterKiosk" else a.changeMode(it)
-        }
-        Action(a.t("Выбрать домашнее приложение", "Choose Home app")) { a.chooseHome() }
-        Action(a.t("Служба системной навигации", "System navigation service")) {
-            a.system(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        }
-        Toggle(a.t("Жесты и капля", "Gestures and droplet"), o.gestures) {
-            a.applyOptions(o.copy(gestures = it))
-        }
-        Toggle(a.t("Полноэкранный режим", "Immersive mode"), o.immersive) {
-            a.applyOptions(o.copy(immersive = it))
-        }
-        Action(a.t("Экран, заставка и ассистент", "Display, screensaver and assistant")) {
-            a.display.settings()
-        }
-        Section(a.t("Оформление", "Appearance"))
-        Choices(
-            a.t("Тема", "Theme"),
-            listOf(
-                "dark" to a.t("Тёмная", "Dark"),
-                "light" to a.t("Светлая", "Light"),
-                "system" to a.t("Системная", "System"),
-                "amoled" to "AMOLED"
-            ),
-            o.theme
-        ) { a.applyOptions(o.copy(theme = it)) }
-        Choices(
-            a.t("Ориентация", "Orientation"),
-            listOf(
-                "auto" to a.t("Авто", "Auto"),
-                "portrait" to a.t("Книжная", "Portrait"),
-                "landscape" to a.t("Альбомная", "Landscape")
-            ),
-            o.orientation
-        ) {
-            a.applyOptions(o.copy(orientation = it))
-        }
-        Adjust(a.t("Масштаб интерфейса, %", "Interface scale, %"), o.scale, 80..160) {
-            a.applyOptions(o.copy(scale = it))
-        }
-        Choices(a.t("Язык", "Language"), listOf("ru" to "Русский", "en" to "English"), o.locale) {
-            a.applyOptions(o.copy(locale = it))
-        }
-        Section(a.t("Обслуживание", "Maintenance"))
-        Action(
-            if (a.pin.configured) {
-                a.t(
-                    "Сменить PIN",
-                    "Change PIN"
-                )
-            } else {
-                a.t("Создать PIN", "Set PIN")
             }
-        ) {
-            a.gate {
-                a.prompt =
-                    "create"
-            }
+
+            else -> a.display.SettingsContent(section)
         }
-        Action(a.t("Экспорт настроек и правил", "Export settings and rules")) { a.exportFile() }
-        Action(a.t("Импорт настроек и правил", "Import settings and rules")) { a.importFile() }
-        Action(a.t("Устройство и права", "Device and permissions")) { a.show(Page.DIAGNOSTICS) }
-        if (a.lanInfo.isBlank()) {
-            Action(a.t("Открыть доступ по LAN", "Open LAN access")) {
-                a.prompt =
-                    "lan"
-            }
-        } else {
-            SelectionContainer { Text(a.lanInfo, style = MaterialTheme.typography.bodySmall) }
-            Action(a.t("Закрыть доступ по LAN", "Close LAN access")) { a.stopLan() }
-        }
-        Action(a.t("Проверить обновления", "Check for updates")) { a.checkUpdate() }
-        UpdateScheduleControls()
-        a.release?.let { update ->
-            Action(
-                a.t(
-                    "Скачать",
-                    "Download"
-                ) + " " + update.name + " · " + (update.asset.size / 1048576) + " MiB"
-            ) {
-                a.getUpdate()
-            }
-        }
-        if (a.verified !=
-            null
-        ) {
-            Action(a.t("Установить проверенный APK", "Install verified APK")) {
-                a.installUpdate()
-            }
-        }
-        if (a.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (a.message.isNotBlank()) Text(a.message, style = MaterialTheme.typography.bodySmall)
-        Action(a.t("Перейти в аварийный режим", "Enter recovery mode")) { a.changeMode("SAFEMODE") }
     }
 }
 
@@ -289,6 +446,7 @@ import org.json.JSONObject
 @Composable internal fun RulesScreen(a: LauncherActivity) {
     var draft by remember { mutableStateOf(a.dom.config.toString(2)) }
     SheetPage(a, a.t("Правила страницы", "Page rules")) {
+        CustomStyles(a)
         Action(a.t("Выбрать элемент для скрытия", "Pick an element to hide")) { a.pick(false) }
         Action(a.t("Привязать данные карточек", "Bind card data")) { a.pick(true) }
         Action(a.t("Посмотреть дерево элементов", "Browse element tree")) {

@@ -55,6 +55,8 @@ class LauncherActivity : ComponentActivity() {
     internal var options by mutableStateOf(Options())
     internal var mode by mutableStateOf("PANEL")
     internal var page by mutableStateOf(Page.WEB)
+    internal var settingsSection by mutableStateOf("")
+    internal var frozenPage by mutableStateOf<android.graphics.Bitmap?>(null)
     internal var drawer by mutableStateOf(false)
     internal var prompt by mutableStateOf("")
     internal var message by mutableStateOf("")
@@ -653,6 +655,7 @@ class LauncherActivity : ComponentActivity() {
         super.onResume()
         active = true
         browserVisible = true
+        frozenPage = null
         if (mode !=
             "SAFEMODE"
         ) {
@@ -666,6 +669,23 @@ class LauncherActivity : ComponentActivity() {
         display.pause()
         syncEngine()
         if (lowMemory) {
+            val v = engine?.view
+            frozenPage = if (v != null && page == Page.WEB && v.width > 0 && v.height > 0) {
+                runCatching {
+                    val scale = minOf(1f, 480f / v.width)
+                    val bmp = android.graphics.Bitmap.createBitmap(
+                        (v.width * scale).toInt().coerceAtLeast(1),
+                        (v.height * scale).toInt().coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.RGB_565
+                    )
+                    val canvas = android.graphics.Canvas(bmp)
+                    canvas.scale(scale, scale)
+                    v.draw(canvas)
+                    bmp
+                }.getOrNull()
+            } else {
+                null
+            }
             browserVisible = false
             releaseBrowser()
         }
