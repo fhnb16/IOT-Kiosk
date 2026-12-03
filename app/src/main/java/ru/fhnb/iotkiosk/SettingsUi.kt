@@ -284,6 +284,40 @@ private data class SettingDestination(
                     o.theme
                 ) { a.applyOptions(o.copy(theme = it)) }
                 Choices(
+                    a.t("Акцентный цвет", "Accent color"),
+                    listOf(
+                        "panel" to a.t("Мятный", "Mint"),
+                        "system" to a.t("Системный", "System"),
+                        "custom" to a.t("Свой цвет", "Custom color")
+                    ),
+                    o.accentMode
+                ) { a.applyOptions(o.copy(accentMode = it)) }
+                if (o.accentMode == "custom") {
+                    var hex by remember(o.accentColor) { mutableStateOf(o.accentColor) }
+                    val normalized = "#" + hex.trim().removePrefix("#").uppercase()
+                    val valid = normalized.matches(Regex("#[0-9A-F]{6}"))
+                    OutlinedTextField(
+                        hex,
+                        { hex = it.take(7) },
+                        singleLine = true,
+                        label = { Text(a.t("Цвет · #RRGGBB", "Color · #RRGGBB")) },
+                        leadingIcon = {
+                            if (valid) {
+                                androidx.compose.material3.Surface(
+                                    Modifier.size(24.dp),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = androidx.compose.ui.graphics.Color(
+                                        android.graphics.Color.parseColor(normalized)
+                                    )
+                                ) {}
+                            }
+                        }
+                    )
+                    Button(enabled = valid && normalized != o.accentColor, onClick = {
+                        a.applyOptions(o.copy(accentColor = normalized))
+                    }) { Text(a.t("Применить цвет", "Apply color")) }
+                }
+                Choices(
                     a.t("Ориентация", "Orientation"),
                     listOf(
                         "auto" to a.t("Авто", "Auto"),
@@ -401,7 +435,7 @@ private data class SettingDestination(
 
             "updates" -> {
                 Action(a.t("Проверить обновления", "Check for updates")) { a.checkUpdate() }
-                UpdateScheduleControls()
+                UpdateScheduleControls(a.release)
                 ru.fhnb.iotkiosk.features.WebViewUpdates(a)
                 a.release?.let { update ->
                     Action(

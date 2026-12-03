@@ -20,7 +20,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-/** One local administration session. Closing the control screen's activity revokes its token. */
+/** One local administration session with a fixed deadline and an explicit close operation. */
 internal class LanSession(private val context: Context, private val controller: LanController) :
     AutoCloseable {
     @Volatile private var listener: ServerSocket? = null
@@ -59,7 +59,6 @@ internal class LanSession(private val context: Context, private val controller: 
             it.address is Inet4Address && it.address.isSiteLocalAddress
         } ?: error("Private IPv4")
         val server = bind(link.address, port)
-        server.soTimeout = 1_000
         synchronized(this) {
             if (closed || listener != null) {
                 server.close()
@@ -69,9 +68,11 @@ internal class LanSession(private val context: Context, private val controller: 
             listener = server
         }
         val authority = "${link.address.hostAddress}:${server.localPort}"
+        Log.i(TAG, "Local server listening on port ${server.localPort}")
         Thread({
             try {
                 while (valid()) {
+                    server.soTimeout = (expiresAt - clock).coerceAtLeast(1L).toInt()
                     val socket = try {
                         server.accept()
                     } catch (_: java.net.SocketTimeoutException) {
@@ -96,7 +97,7 @@ internal class LanSession(private val context: Context, private val controller: 
             } catch (error: Exception) {
                 if (!closed) Log.w(TAG, "Local server stopped", error)
             } finally {
-                close()
+                close(if (clock >= expiresAt) "expired" else "listener exited")
             }
         }, "panel-local-settings").apply { isDaemon = true }.start()
         return "http://$authority/\n$pin"
@@ -241,6 +242,7 @@ internal class LanSession(private val context: Context, private val controller: 
             }
             if (path == "/login") {
                 if (method != "POST") throw LanError("405 Method Not Allowed", "method_not_allowed")
+                controller.requireAvailable(::valid)
                 authenticatePin(socket.inetAddress, body(128).optString("pin"))
                 val data = JSONObject().put("token", secret)
                 return respond("200 OK", data.toString().toByteArray(Charsets.UTF_8))
@@ -296,8 +298,12 @@ internal class LanSession(private val context: Context, private val controller: 
 
     private fun valid() = !closed && clock < expiresAt
 
-    @Synchronized override fun close() {
+    override fun close() = close("requested")
+
+    @Synchronized private fun close(reason: String) {
+        if (closed) return
         closed = true
+        listener?.let { Log.i(TAG, "Local server closed on port ${it.localPort} ($reason)") }
         runCatching { listener?.close() }
         runCatching { client?.close() }
         listener = null

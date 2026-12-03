@@ -61,7 +61,9 @@ internal data class Options(
     val gestures: Boolean = true,
     val immersive: Boolean = true,
     val uaMode: String = "android",
-    val customUa: String = ""
+    val customUa: String = "",
+    val accentMode: String = "panel",
+    val accentColor: String = "#319477"
 ) {
     val userAgent get() = when (uaMode) {
         "desktop" -> "desktop"
@@ -78,10 +80,11 @@ internal data class Options(
         .put("gestures", JSONObject().put("enabled", gestures).put("immersive", immersive))
         .put(
             "theme",
-            JSONObject().put("mode", theme).put("locale", locale).put(
-                "fontScale",
-                scale / 100.0
-            )
+            JSONObject().put("mode", theme).put("accentMode", accentMode)
+                .put("accentColor", accentColor).put("locale", locale).put(
+                    "fontScale",
+                    scale / 100.0
+                )
         )
 
     companion object {
@@ -113,6 +116,12 @@ internal data class Options(
                 kiosk.optString("customUa", "").also {
                     require(it.length <= 512 && it.all { c -> c.code in 32..126 })
                     if (kiosk.optString("ua") == "custom") require(it.isNotBlank())
+                },
+                style.optString("accentMode", "panel").also {
+                    require(it in listOf("panel", "system", "custom"))
+                },
+                style.optString("accentColor", "#319477").also {
+                    require(it.matches(Regex("#[0-9a-fA-F]{6}"))) { "accentColor" }
                 }
             )
         }

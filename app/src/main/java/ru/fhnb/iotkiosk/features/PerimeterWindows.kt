@@ -33,7 +33,15 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     private val foreground = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
     private val windows = mutableListOf<View>()
     private var shownActions = 0
+    private val resize = Runnable {
+        remove()
+        refresh()
+    }
     private val options = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == GestureZones.SIDE || key == GestureZones.BOTTOM) {
+            main.removeCallbacks(resize)
+            main.post(resize)
+        }
         if (key == "mode" || key == "outsideEdges" || key == "useShizuku") {
             if (key == "mode" || key == "useShizuku") NavigationBridge.refresh()
             refresh()
@@ -115,8 +123,24 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             } else {
                 c
             }
-            if (showBack) add(visual, Gravity.LEFT or Gravity.CENTER_VERTICAL, 16, 96, true)
-            if (showHome) add(visual, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 112, 24, false)
+            if (showBack) {
+                add(
+                    visual,
+                    Gravity.LEFT or Gravity.CENTER_VERTICAL,
+                    GestureZones.side(c.panelPrefs),
+                    96,
+                    true
+                )
+            }
+            if (showHome) {
+                add(
+                    visual,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                    112,
+                    GestureZones.bottom(c.panelPrefs, true),
+                    false
+                )
+            }
             shownActions = actions
         }.onFailure { remove() }
     }

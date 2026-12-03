@@ -18,6 +18,8 @@ const words = {
   zoom: ["Масштаб страницы, %", "Page zoom, %"], brightness: ["Яркость, %", "Brightness, %"], orient: ["Ориентация", "Orientation"],
   scale: ["Масштаб шрифта, %", "Font scale, %"], lang: ["Язык", "Language"], theme: ["Тема", "Theme"],
   dark: ["Тёмная", "Dark"], light: ["Светлая", "Light"], system: ["Системная", "System"], amoled: ["AMOLED", "AMOLED"],
+  accent: ["Акцентный цвет", "Accent color"], panel: ["Мятный", "Mint"],
+  customAccent: ["Свой цвет", "Custom color"], sensorPeriod: ["Опрос датчиков, с", "Sensor refresh, s"],
   auto: ["Авто", "Auto"], portrait: ["Портретная", "Portrait"], landscape: ["Альбомная", "Landscape"],
   gestures: ["Жесты", "Gestures"], immersive: ["Полноэкранный режим", "Fullscreen"], pill: ["Полоска навигации", "Navigation pill"],
   drop: ["Плавающая кнопка", "Floating button"], edges: ["Краевые жесты", "Edge gestures"], dropSize: ["Размер кнопки, dp", "Floating button size, dp"],
@@ -239,6 +241,9 @@ function renderFields() {
   select(settings, theme, "mode", "theme", ["dark","light","system","amoled"], "dark");
   select(settings, theme, "locale", "lang", [["ru","Русский"],["en","English"]], "ru");
   fraction(settings, theme, "fontScale", "scale", 1);
+  select(settings, theme, "accentMode", "accent", ["panel", "system", ["custom","customAccent"]], "panel");
+  field(settings, theme, "accentColor", "customAccent", {kind:"color", initial:"#319477"});
+  number(settings, display, "saverSensorSec", "sensorPeriod", 10, 300, 10);
   const font = settings.lastElementChild.querySelector("input");
   font.min = 80;
   font.max = 160;

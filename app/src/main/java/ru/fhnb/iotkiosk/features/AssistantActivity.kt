@@ -1,4 +1,4 @@
-﻿package ru.fhnb.iotkiosk.features
+package ru.fhnb.iotkiosk.features
 
 import android.app.Activity
 import android.app.role.RoleManager
@@ -53,6 +53,10 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -116,7 +120,7 @@ class AssistantActivity : ComponentActivity() {
         browser = engine
         engine.setAllowedOrigins(setOf(url))
         engine.load(url)
-        val theme = Options.read(getSharedPreferences("panel", 0)).theme
+        val theme = Options.read(getSharedPreferences("panel", 0))
         setContent {
             PanelTheme(theme) {
                 if (mode == "full") {
@@ -195,19 +199,14 @@ class AssistantActivity : ComponentActivity() {
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
-                Content(engine, Modifier.fillMaxSize(), handle = true, header = dismissHandle)
+                Content(engine, Modifier.fillMaxSize(), dragHandle = dismissHandle)
             }
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Content(
-        engine: PanelBrowser,
-        modifier: Modifier,
-        handle: Boolean = false,
-        header: Modifier = Modifier
-    ) {
+    private fun Content(engine: PanelBrowser, modifier: Modifier, dragHandle: Modifier? = null) {
         Column(
             modifier.pointerInput(Unit) {
                 awaitEachGesture {
@@ -216,12 +215,23 @@ class AssistantActivity : ComponentActivity() {
                 }
             }
         ) {
-            Column(header.fillMaxWidth()) {
-                if (handle) {
-                    BottomSheetDefaults.DragHandle(
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
+            if (dragHandle != null) {
+                val closeLabel = words("Закрыть ассистента", "Close assistant")
+                val closeAction = {
+                    finish()
+                    true
                 }
+                Box(
+                    dragHandle.fillMaxWidth().height(48.dp).clearAndSetSemantics {
+                        contentDescription = closeLabel
+                        dismiss(label = closeLabel, action = closeAction)
+                        onClick(label = closeLabel, action = closeAction)
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    BottomSheetDefaults.DragHandle()
+                }
+            } else {
                 Row(
                     Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically

@@ -20,7 +20,7 @@ internal object OwnerInstall {
     private const val SESSION = "session"
     private const val INTERACTIVE = "interactive"
 
-    fun submit(context: Context, apk: File, digest: String): Boolean {
+    fun submit(context: Context, apk: File, digest: String, mayCommit: () -> Boolean = { true }): Boolean {
         val policy = context.getSystemService(DevicePolicyManager::class.java)
         if (policy?.isDeviceOwnerApp(context.packageName) != true) return false
         val installer = context.packageManager.packageInstaller
@@ -54,6 +54,7 @@ internal object OwnerInstall {
                 ).setAction("${context.packageName}.UPDATE_RESULT")
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                if (!mayCommit()) return false
                 check(prefs.edit().putInt(SESSION, id).putString(DIGEST, digest).commit())
                 session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
                 submitted = true
@@ -100,6 +101,7 @@ internal object OwnerInstall {
             PackageInstaller.STATUS_FAILURE
         )
         val edit = prefs.edit().remove(SESSION).remove(DIGEST)
+        val digest = prefs.getString(DIGEST, null)
         when (state) {
             PackageInstaller.STATUS_SUCCESS -> {
                 edit.remove(INTERACTIVE)
@@ -124,6 +126,7 @@ internal object OwnerInstall {
             }
         }
         edit.apply()
+        if (state != PackageInstaller.STATUS_SUCCESS) UpdateSchedule.confirmation(context, digest)
     }
 }
 

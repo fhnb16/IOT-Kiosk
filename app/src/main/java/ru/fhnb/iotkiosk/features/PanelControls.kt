@@ -24,7 +24,8 @@ class PanelControls(
     private val controls = FrameLayout(activity)
     private val cue = GestureCue(activity)
     private val cueSize = activity.dp(48)
-    private val edgeWidth = activity.dp(16)
+    private var sideWidth = activity.dp(GestureZones.side(activity.panelPrefs))
+    private val topHeight = activity.dp(16)
     private var startX = 0f
     private var startY = 0f
     private var candidate: SwipeDirection? = null
@@ -115,9 +116,9 @@ class PanelControls(
     val view: FrameLayout get() = surface
 
     private fun edgeAt(x: Float, y: Float): SwipeDirection? = when {
-        y < edgeWidth -> SwipeDirection.DOWN
-        x < edgeWidth -> SwipeDirection.RIGHT
-        x > surface.width - edgeWidth -> SwipeDirection.LEFT
+        y < topHeight -> SwipeDirection.DOWN
+        x < sideWidth -> SwipeDirection.RIGHT
+        x > surface.width - sideWidth -> SwipeDirection.LEFT
         else -> null
     }
     private fun onControl(x: Float, y: Float): Boolean {
@@ -174,9 +175,9 @@ class PanelControls(
         controls.isClickable = false
         view.addView(controls, FrameLayout.LayoutParams(-1, -1))
         view.addView(cue, FrameLayout.LayoutParams(cueSize, cueSize))
-        buildZones()
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
+                buildZones()
                 prefs.registerOnSharedPreferenceChangeListener(preferenceChanges)
             }
             override fun onViewDetachedFromWindow(v: View) {
@@ -185,10 +186,15 @@ class PanelControls(
         })
     }
     private val preferenceChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "drop" || key == "pill" || key == "edges" || key == "dropSize") buildZones()
+        if (key in
+            setOf("drop", "pill", "edges", "dropSize", GestureZones.SIDE, GestureZones.BOTTOM)
+        ) {
+            buildZones()
+        }
     }
     private fun buildZones() {
         controls.removeAllViews()
+        sideWidth = activity.dp(GestureZones.side(prefs))
         edgeEnabled = prefs.getBoolean("edges", true)
         if (prefs.getBoolean("pill", true)) pill()
         if (prefs.getBoolean("drop", true)) droplet()
@@ -304,7 +310,7 @@ class PanelControls(
             zone,
             FrameLayout.LayoutParams(
                 activity.dp(128),
-                activity.dp(26),
+                activity.dp(GestureZones.bottom(prefs, outside = false)),
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             )
         )

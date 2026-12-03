@@ -44,6 +44,8 @@ internal class LanController(
         envelope(transferable(read()))
     }
 
+    fun requireAvailable(valid: () -> Boolean) = onPanel(valid) { Unit }
+
     fun save(request: JSONObject, valid: () -> Boolean): JSONObject {
         val data =
             request.optJSONObject("profile") ?: throw LanError("400 Bad Request", "invalid_profile")
@@ -76,7 +78,8 @@ internal class LanController(
 
     private fun <T> onPanel(valid: () -> Boolean, work: () -> T): T {
         val task = FutureTask {
-            if (!valid() || !available()) throw LanError("403 Forbidden", "panel_unavailable")
+            if (!valid()) throw LanError("403 Forbidden", "session_closed")
+            if (!available()) throw LanError("503 Service Unavailable", "panel_unavailable")
             work()
         }
         if (!main.post(task)) throw LanError("503 Service Unavailable", "panel_unavailable")

@@ -20,6 +20,8 @@ object DisplayProfile {
             "lightLux" to 2..10000,
             "slideSec" to 10..3600,
             "saverSensorSec" to 10..300,
+            "gestureSideDp" to 16..24,
+            "gestureBottomDp" to 24..32,
             "assistTimeout" to 5..600,
             "assistHeight" to 30..90,
             "dropSize" to 24..56

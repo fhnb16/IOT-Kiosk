@@ -85,7 +85,7 @@ internal object Updates {
     }
 
     @Synchronized
-    fun check(context: Context): Release? {
+    fun check(context: Context, schedule: Boolean = true): Release? {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val repository = BuildConfig.UPDATE_REPOSITORY
         val latest = UpdateHttp.json(
@@ -107,7 +107,9 @@ internal object Updates {
         }
         val release = select(meta, BuildConfig.FLAVOR, Build.SUPPORTED_ABIS.toList(), links)
         require(tag == "v${release.name}" && release.asset.link == root + release.asset.file)
-        return release.takeIf { it.code > BuildConfig.VERSION_CODE }
+        return release.takeIf { it.code > BuildConfig.VERSION_CODE }.also {
+            if (schedule) UpdateSchedule.discovered(context, it)
+        }
     }
 
     fun download(context: Context, release: Release): File = synchronized(transferLock) {
@@ -260,6 +262,13 @@ internal object Updates {
             "APK version mismatch"
         }
     }
+
+    fun installScheduled(context: Context, release: Release, due: () -> Boolean): Boolean =
+        synchronized(transferLock) {
+            if (!due()) return@synchronized false
+            val apk = download(context, release)
+            due() && OwnerInstall.submit(context, apk, release.asset.sha, due)
+        }
 
     suspend fun install(activity: Activity, apk: File) {
         val interactive = withContext(Dispatchers.IO) {

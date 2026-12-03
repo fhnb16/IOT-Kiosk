@@ -86,9 +86,7 @@ class LauncherActivity : ComponentActivity() {
     private var cover = false
     private var active = false
     private var afterPin: (() -> Unit)? = null
-    private var lan: LanSession? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val endLan = Runnable { stopLan() }
     private var lastCorner = 0L
     private var taps = 0
     private var lastUpdateCheck = -60_000L
@@ -176,6 +174,7 @@ class LauncherActivity : ComponentActivity() {
         }
         setContent { PanelApp(this) }
         loadApps()
+        if (intent.action == UpdateSchedule.OPEN) openUpdateNotice()
     }
     internal fun t(ru: String, en: String) = if (options.locale == "ru") ru else en
     internal fun say(text: String) {
@@ -191,7 +190,20 @@ class LauncherActivity : ComponentActivity() {
         super.onNewIntent(intent)
         cancelPrompt()
         drawer = false
-        show(firstPage())
+        if (intent.action == UpdateSchedule.OPEN) openUpdateNotice() else show(firstPage())
+    }
+    private fun openUpdateNotice() {
+        if (mode == "KIOSK" || mode == "SAFEMODE") {
+            say(t("Для обновления откройте режим панели", "Switch to panel mode to update"))
+            return
+        }
+        gate {
+            settingsSection = "updates"
+            show(Page.SETTINGS)
+            if (UpdateSchedule.preferences(this).getLong("code", 0) > BuildConfig.VERSION_CODE &&
+                release == null
+            ) checkUpdate()
+        }
     }
     internal fun changeAutoReload(enabled: Boolean) {
         prefs.edit().putBoolean("pageRetry", enabled).apply()
@@ -316,7 +328,7 @@ class LauncherActivity : ComponentActivity() {
         options = new
         // A remote locale/rotation change must not destroy the socket before its response.
         // Compose reads options immediately. Apply window recreation after the LAN session ends.
-        if (lan == null) {
+        if (!LanSessionOwner.running) {
             applyWindow()
         } else if (!cover && old.brightness != new.brightness) {
             window.attributes = window.attributes.apply { screenBrightness = new.brightness / 100f }
@@ -336,7 +348,7 @@ class LauncherActivity : ComponentActivity() {
                 reload()
             }
         }
-        if (old.locale != new.locale && lan == null) recreate()
+        if (old.locale != new.locale && !LanSessionOwner.running) recreate()
     }
 
     internal fun profile(): JSONObject =
@@ -617,54 +629,33 @@ class LauncherActivity : ComponentActivity() {
         }
     }
     private fun startLan() {
-        if (busy) return
-        stopLan()
-        val controller = LanController(
-            read = ::profile,
-            write = { incoming ->
-                val json = incoming.options.json()
-                incoming.dom?.let { json.put("dom", it) }
-                incoming.display?.let { json.put("display", it) }
-                incoming.pageRetry?.let { json.put("pageRetry", it) }
-                applyProfile(json)
-            },
-            command = {
-                when (it) {
-                    LanAction.RELOAD -> requestPage()
-                    LanAction.SAVER -> display.saver()
-                    LanAction.WAKE -> display.back()
-                }
-            },
-            available = { active && mode !in listOf("KIOSK", "SAFEMODE") }
-        )
-        val session = LanSession(this, controller)
-        lan = session
-        io {
-            var opened = false
-            val info = try {
-                val port = prefs.getInt("lanPort", LanSession.DEFAULT_PORT)
-                withContext(Dispatchers.IO) { session.open(port) }.also { opened = true }
-            } finally {
-                if (!opened || lan !== session) {
-                    session.close()
-                    if (lan === session) lan = null
-                }
-            }
-            if (lan === session && active) {
-                lanInfo = info
-                handler.postDelayed(endLan, 15 * 60_000L)
-            } else {
-                session.close()
-            }
+        if (busy || !lanAvailable()) return
+        LanSessionOwner.start(applicationContext, prefs.getInt("lanPort", LanSession.DEFAULT_PORT))
+    }
+
+    internal fun stopLan() = LanSessionOwner.stop()
+
+    internal fun lanAvailable(): Boolean = active && mode !in setOf("KIOSK", "SAFEMODE")
+
+    internal fun applyLanProfile(incoming: LanController.Profile) {
+        val json = incoming.options.json()
+        incoming.dom?.let { json.put("dom", it) }
+        incoming.display?.let { json.put("display", it) }
+        incoming.pageRetry?.let { json.put("pageRetry", it) }
+        applyProfile(json)
+    }
+
+    internal fun runLanAction(action: LanAction) {
+        when (action) {
+            LanAction.RELOAD -> requestPage()
+            LanAction.SAVER -> display.saver()
+            LanAction.WAKE -> display.back()
         }
     }
-    internal fun stopLan() {
-        handler.removeCallbacks(endLan)
-        val session = lan
-        session?.close()
-        lan = null
+
+    internal fun onLanEnded() {
         lanInfo = ""
-        if (session != null && !isFinishing && !isDestroyed) {
+        if (!isFinishing && !isDestroyed) {
             if (resources.configuration.locales[0].language != options.locale) {
                 recreate()
             } else {
@@ -710,6 +701,7 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         active = true
+        if (lanAvailable()) LanSessionOwner.attach(this) else LanSessionOwner.stop()
         if (!deviceControls.pending && deviceControls.hasBrightnessGrant) {
             runCatching { deviceControls.recover() }.onFailure {
                 message =
@@ -731,7 +723,7 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onPause() {
         active = false
-        stopLan()
+        LanSessionOwner.detach(this)
         display.pause()
         syncEngine()
         super.onPause()
@@ -754,7 +746,7 @@ class LauncherActivity : ComponentActivity() {
         if (::display.isInitialized) display.interaction()
     }
     override fun onDestroy() {
-        stopLan()
+        LanSessionOwner.detach(this)
         deviceControls.close()
         display.release()
         engine?.release()

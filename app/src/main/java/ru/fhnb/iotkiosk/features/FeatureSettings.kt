@@ -592,6 +592,7 @@ internal class FeatureSettings(
         Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
         Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
         Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
+        GestureZoneEditor()
         Text(
             tr(
                 "Удерживайте каплю для ассистента. Дважды коснитесь полоски для чёрного экрана.",
@@ -624,6 +625,56 @@ internal class FeatureSettings(
             Text(tr("Открыть специальные возможности", "Open Accessibility settings"))
         }
         OtherApps()
+    }
+
+    @Composable private fun GestureZoneEditor() {
+        var side by remember { mutableStateOf(GestureZones.side(p).toString()) }
+        var bottom by remember {
+            mutableStateOf(
+                if (p.contains(
+                        GestureZones.BOTTOM
+                    )
+                ) {
+                    GestureZones.bottom(p, false).toString()
+                } else {
+                    ""
+                }
+            )
+        }
+        Text(tr("Зоны касания", "Touch zones"), style = MaterialTheme.typography.titleMedium)
+        Field(tr("Ширина боковой зоны, 16–24 dp", "Side zone width, 16–24 dp"), side, {
+            side = it
+        }, true)
+        Field(tr("Высота нижней зоны, 24–32 dp", "Bottom zone height, 24–32 dp"), bottom, {
+            bottom =
+                it
+        }, true)
+        Text(
+            tr(
+                "Пустая высота — 26 dp в панели и 24 dp поверх приложений.",
+                "Leave height empty for 26 dp in the panel and 24 dp over other apps."
+            )
+        )
+        val width = side.toIntOrNull()
+        val height = bottom.toIntOrNull()
+        Button(
+            enabled = width != null && width in GestureZones.sideRange &&
+                (bottom.isEmpty() || (height != null && height in GestureZones.bottomRange)),
+            onClick = {
+                if (width != null) {
+                    val edit = p.edit().putInt(GestureZones.SIDE, width)
+                    if (height ==
+                        null
+                    ) {
+                        edit.remove(GestureZones.BOTTOM)
+                    } else {
+                        edit.putInt(GestureZones.BOTTOM, height)
+                    }
+                    edit.apply()
+                    saved()
+                }
+            }
+        ) { Text(tr("Применить размеры", "Apply sizes")) }
     }
 
     @Composable private fun OtherApps() {

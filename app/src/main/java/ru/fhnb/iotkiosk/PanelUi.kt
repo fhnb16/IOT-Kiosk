@@ -101,15 +101,15 @@ private val day = lightColorScheme(
     onSurface = Color(0xff202722)
 )
 
-@Composable internal fun PanelTheme(theme: String, content: @Composable () -> Unit) {
-    val palette = when (theme) {
+@Composable internal fun PanelTheme(options: Options, content: @Composable () -> Unit) {
+    val palette = when (options.theme) {
         "light" -> day
         "system" -> if (isSystemInDarkTheme()) night else day
         "amoled" -> night.copy(background = Color.Black, surface = Color.Black)
         else -> night
     }
     MaterialTheme(
-        colorScheme = palette,
+        colorScheme = accentScheme(palette, options),
         shapes = Shapes(
             small = RoundedCornerShape(8.dp),
             medium = RoundedCornerShape(12.dp),
@@ -124,7 +124,7 @@ private val day = lightColorScheme(
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * a.options.scale / 100f)
     ) {
-        PanelTheme(a.options.theme) {
+        PanelTheme(a.options) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     when (a.page) {
