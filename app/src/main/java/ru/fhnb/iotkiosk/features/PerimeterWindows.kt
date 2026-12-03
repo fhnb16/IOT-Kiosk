@@ -32,9 +32,10 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     private var context: Context? = null
     private val foreground = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
     private val windows = mutableListOf<View>()
+    private var shownActions = 0
     private val options = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "mode" || key == "outsideEdges" || key == "useShizuku") {
-            if (key == "mode") NavigationBridge.refresh()
+            if (key == "mode" || key == "useShizuku") NavigationBridge.refresh()
             refresh()
         }
     }
@@ -44,12 +45,16 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     }
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) remove() else refresh()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                remove()
+            } else {
+                NavigationBridge.refresh()
+                refresh()
+            }
         }
     }
-    fun install(activity: Activity) {
+    fun install(app: Application) {
         if (context != null) return
-        val app = activity.application
         context = app
         app.registerActivityLifecycleCallbacks(this)
         runCatching {
@@ -89,7 +94,16 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             remove()
             return
         }
-        if (windows.isNotEmpty()) return
+        val back = AccessibilityService.GLOBAL_ACTION_BACK
+        val home = AccessibilityService.GLOBAL_ACTION_HOME
+        val accessibility = PanelNavigation.connected()
+        val showBack = accessibility || NavigationBridge.supports(back)
+        val showHome = accessibility || NavigationBridge.supports(home)
+        val actions = (if (showBack) NavWire.bit(back) else 0) or
+            (if (showHome) NavWire.bit(home) else 0)
+        if (actions == shownActions) return
+        remove()
+        if (actions == 0) return
         runCatching {
             val visual = if (Build.VERSION.SDK_INT >= 30) {
                 val display = c.getSystemService(DisplayManager::class.java)
@@ -101,8 +115,9 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             } else {
                 c
             }
-            add(visual, Gravity.LEFT or Gravity.CENTER_VERTICAL, 16, 96, true)
-            add(visual, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 112, 24, false)
+            if (showBack) add(visual, Gravity.LEFT or Gravity.CENTER_VERTICAL, 16, 96, true)
+            if (showHome) add(visual, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 112, 24, false)
+            shownActions = actions
         }.onFailure { remove() }
     }
 
@@ -230,6 +245,7 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             runCatching { manager?.removeViewImmediate(view) }
         }
         windows.clear()
+        shownActions = 0
     }
     override fun onActivityResumed(activity: Activity) {
         foreground.add(activity)

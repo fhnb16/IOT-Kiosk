@@ -65,6 +65,7 @@
     let bindingTimer = 0;
     let mutationFrame = 0;
     let paused = false;
+    let saverIntervalMs = 0;
     let observer = null;
     let stylePreview = null;
     let blockedStyle = null;
@@ -196,7 +197,7 @@
     }
 
     function applyRules() {
-        if (!document.documentElement || paused || document.hidden) return;
+        if (!document.documentElement || paused || saverIntervalMs || document.hidden) return;
         const authentication = loginPage();
         const styleAvailable = writableStyle(authentication);
         const active = config.enabled === false || authentication ? [] : (config.rules || []).slice(0, 100).filter(rule =>
@@ -320,7 +321,7 @@
     }
 
     function queueRules() {
-        if (mutationFrame || paused || document.hidden) return;
+        if (mutationFrame || paused || saverIntervalMs || document.hidden) return;
         mutationFrame = requestAnimationFrame(() => {
             mutationFrame = 0;
             routeChanged();
@@ -455,19 +456,40 @@
 
     function updateBindings() {
         clearTimeout(bindingTimer);
-        if (document.hidden || paused || loginPage()) return;
-        const bindings = (config.bindings || []).slice(0, 20).filter(binding =>
-            binding && binding.enabled !== false && scopeMatches(binding.urlPattern)
+        if (paused || (!saverIntervalMs && document.hidden)) return;
+        const configured = (config.bindings || []).slice(0, 20).filter(binding =>
+            binding && binding.enabled !== false
         );
-        if (!bindings.length) return;
+        if (!configured.length) return;
+        if (saverIntervalMs && navigator.onLine === false) {
+            bindingTimer = setTimeout(updateBindings, saverIntervalMs);
+            return;
+        }
+        if (loginPage()) {
+            if (saverIntervalMs) {
+                if (style && ruleCss) {
+                    style.textContent = "";
+                    ruleCss = "";
+                }
+                undoRemovals();
+                bindingTimer = setTimeout(updateBindings, saverIntervalMs);
+            }
+            return;
+        }
+        const bindings = configured.filter(binding => scopeMatches(binding.urlPattern));
+        if (!bindings.length && !saverIntervalMs) return;
         const now = Date.now();
-        let next = 3600000;
+        let next = saverIntervalMs || 3600000;
         const batch = [];
         for (const binding of bindings) {
-            const interval = Math.max(10, Math.min(3600, Number(binding.refreshSec) || 60)) * 1000;
+            const interval = saverIntervalMs ||
+                Math.max(10, Math.min(3600, Number(binding.refreshSec) || 60)) * 1000;
             const due = missed.get(binding.id) || 0;
-            next = Math.min(next, Math.max(1000, due - now || interval));
-            if (now < due) continue;
+            if (now < due) {
+                next = Math.min(next, due - now);
+                continue;
+            }
+            next = Math.min(next, interval);
             missed.set(binding.id, now + interval);
             const container = query(binding.container, document, 1)[0];
             const maximum = Math.max(1, Math.min(20, Number(binding.maxItems) || 12));
@@ -504,7 +526,7 @@
     }
 
     function startObserver() {
-        if (observer || !document.documentElement || paused || document.hidden) return;
+        if (observer || !document.documentElement || paused || saverIntervalMs || document.hidden) return;
         if (!(config.rules || []).length && !(config.bindings || []).length && !pageStyle()) return;
         observer = new MutationObserver(records => {
             if (records.some(record => {
@@ -522,8 +544,29 @@
         observer = null;
     }
 
+    function setVisibility(data) {
+        const nextPaused = data.visible === false;
+        const interval = data.saverIntervalSec;
+        const nextSaver = !nextPaused && Number.isInteger(interval)
+            ? Math.max(10, Math.min(300, interval)) * 1000 : 0;
+        if (paused === nextPaused && saverIntervalMs === nextSaver) return false;
+        paused = nextPaused;
+        saverIntervalMs = nextSaver;
+        missed.clear();
+        if (paused || saverIntervalMs) {
+            picker = false;
+            selected = null;
+            clearHighlight();
+            stopObserver();
+            if (mutationFrame) cancelAnimationFrame(mutationFrame);
+            mutationFrame = 0;
+        }
+        return true;
+    }
+
     function command(data) {
         if (!data || typeof data !== "object") return;
+        if (saverIntervalMs && data.type !== "config" && data.type !== "visibility") return;
         if (loginPage() && data.type !== "config" && data.type !== "visibility") return;
         switch (data.type) {
             case "config":
@@ -532,7 +575,7 @@
                     bindings: Array.isArray(data.bindings) ? data.bindings : [],
                     unstableClasses: Array.isArray(data.unstableClasses) ? data.unstableClasses : []
                 });
-                paused = data.visible === false;
+                setVisibility(data);
                 stylePreview = null;
                 blockedStyle = null;
                 blocked.clear();
@@ -561,15 +604,10 @@
                 applyRules();
                 break;
             case "visibility":
-                paused = data.visible === false;
-                if (paused) {
-                    stopObserver();
-                    clearTimeout(bindingTimer);
-                } else {
-                    queueRules();
-                    startObserver();
-                    updateBindings();
-                }
+                if (!setVisibility(data)) break;
+                queueRules();
+                startObserver();
+                updateBindings();
                 break;
             case "picker":
                 picker = data.enabled === true;
@@ -614,6 +652,7 @@
     document.addEventListener("pointerdown", pick, true);
     document.addEventListener("click", pick, true);
     document.addEventListener("visibilitychange", () => {
+        if (saverIntervalMs) return;
         if (document.hidden) {
             clearTimeout(bindingTimer);
             stopObserver();

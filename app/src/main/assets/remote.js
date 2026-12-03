@@ -2,7 +2,8 @@
 
 const words = {
   control: ["Управление панелью", "Panel control"], connectHelp: ["Введите код, показанный в настройках панели", "Enter the code shown in your panel settings"],
-  code: ["Код доступа", "Access code"], connect: ["Подключиться", "Connect"], disconnected: ["Не подключено", "Disconnected"],
+  code: ["Шестизначный PIN", "Six-digit PIN"], connect: ["Подключиться", "Connect"], disconnected: ["Не подключено", "Disconnected"],
+  pin_format: ["Введите шесть цифр PIN", "Enter all six PIN digits"],
   online: ["Подключено", "Connected"], panel: ["Киоск", "Kiosk"], kiosk: ["Киоск", "Kiosk"], screen: ["Экран", "Display"],
   rules: ["Правила страницы", "Page rules"], profile: ["Профиль панели", "Panel profile"], schedule: ["Расписание и пробуждение", "Schedule and wake"],
   layout: ["Раскладка заставки", "Screensaver layout"], bindings: ["DOM-привязки", "DOM bindings"], addRule: ["Добавить правило", "Add rule"],
@@ -62,6 +63,17 @@ let revision = "";
 let profile = null;
 let dirty = false;
 let busy = false;
+const tabTokenKey = "iot-kiosk-lan-token";
+
+function rememberToken(value) {
+  token = value;
+  try {
+    if (value) sessionStorage.setItem(tabTokenKey, value);
+    else sessionStorage.removeItem(tabTokenKey);
+  } catch (_) {
+    // The session still works in this page when tab storage is unavailable.
+  }
+}
 
 function translate() {
   document.documentElement.lang = language;
@@ -333,12 +345,16 @@ function loadProfile(input) {
 }
 
 async function request(path, method = "GET", data, code = token) {
-  const headers = {Authorization:"Bearer " + code};
+  const headers = {};
+  if (code) headers.Authorization = "Bearer " + code;
   if (data) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {method, headers, body:data ? JSON.stringify(data) : undefined,
     cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(8500)});
   const body = await response.json();
-  if (!response.ok) throw Error(body.error ?? "HTTP " + response.status);
+  if (!response.ok) {
+    if (code && response.status === 401) rememberToken("");
+    throw Error(body.error ?? "HTTP " + response.status);
+  }
   return body;
 }
 
@@ -358,21 +374,28 @@ async function work(action) {
   }
 }
 
-function getProfile(code) {
-  return work(async () => {
-    const data = await request("/config", "GET", undefined, code);
-    loadProfile(data.profile);
-    token = code;
-    revision = data.revision;
-    dirty = false;
-    el("token").value = "";
-    report("online");
-  });
+async function getProfile(code) {
+  const data = await request("/config", "GET", undefined, code);
+  loadProfile(data.profile);
+  rememberToken(code);
+  revision = data.revision;
+  dirty = false;
+  report("online");
 }
 
-el("load").addEventListener("click", () => getProfile(el("token").value.trim()));
-el("token").addEventListener("keydown", event => { if (event.key === "Enter") el("load").click(); });
-el("refresh").addEventListener("click", () => { if (!dirty || confirm(t("confirmDiscard"))) getProfile(token); });
+el("load").addEventListener("click", () => {
+  const pin = el("pin").value.trim();
+  if (!/^\d{6}$/.test(pin)) return report("pin_format", true);
+  el("pin").value = "";
+  work(async () => {
+    const data = await request("/login", "POST", {pin}, "");
+    await getProfile(data.token);
+  });
+});
+el("pin").addEventListener("keydown", event => { if (event.key === "Enter") el("load").click(); });
+el("refresh").addEventListener("click", () => {
+  if (!dirty || confirm(t("confirmDiscard"))) work(() => getProfile(token));
+});
 el("save").addEventListener("click", () => {
   const invalid = Array.from(el("console").querySelectorAll("input,textarea,select")).find(input => !input.checkValidity());
   if (invalid) {
@@ -405,7 +428,8 @@ for (const link of el("navigation").querySelectorAll("a")) {
 }
 function add(kind) {
   const list = profile.dom[kind];
-  const id = crypto.randomUUID();
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), value =>
+    value.toString(16).padStart(2, "0")).join("");
   const url = new URL(profile.kiosk.url);
   const urlPattern = url.origin + url.pathname + "*";
   list.push(kind === "rules"
@@ -440,7 +464,7 @@ el("upload").addEventListener("change", () => work(async () => {
 }));
 el("disconnect").addEventListener("click", () => {
   if (dirty && !confirm(t("confirmDiscard"))) return;
-  token = "";
+  rememberToken("");
   revision = "";
   profile = null;
   dirty = false;
@@ -449,7 +473,13 @@ el("disconnect").addEventListener("click", () => {
   el("connectMessage").textContent = "";
   el("message").textContent = "";
   connection(false);
-  el("token").focus();
+  el("pin").focus();
 });
 translate();
 connection(false);
+try {
+  const saved = sessionStorage.getItem(tabTokenKey);
+  if (saved) work(() => getProfile(saved));
+} catch (_) {
+  // The user can still connect with the PIN.
+}

@@ -143,7 +143,9 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
         for (i in 0 until batch.length()) {
             val item = batch.getJSONObject(i)
             val id = item.optString("id")
-            if (id in ids) values.put(id, item)
+            if (id in ids && !(item.optBoolean("stale") && values.has(id))) {
+                values.put(id, item)
+            }
         }
         val now = System.currentTimeMillis()
         if (now - lastSave >= 60_000 && values.length() <= 150) {

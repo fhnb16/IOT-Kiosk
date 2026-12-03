@@ -117,6 +117,43 @@ window.addEventListener("load", async () => {
         check(messages.slice(previous).every(event => event.type === "styleCapability" && !event.customCss),
             "suppress DOM observations on auth form");
         check(getComputedStyle(promo).paddingTop === "0px", "auth disables custom CSS");
+        secret.remove();
+        fixtureLocation.href = pageOrigin + "/dashboard";
+        fixtureLocation.pathname = "/dashboard";
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        command({type:"visibility", visible:false});
+        Object.defineProperty(document, "hidden", {configurable:true, value:true});
+        let clock = Date.now();
+        let delayed = null;
+        const previousNow = Date.now;
+        const previousSetTimeout = window.setTimeout;
+        const previousClearTimeout = window.clearTimeout;
+        Date.now = () => clock;
+        window.setTimeout = (run, delay) => { delayed = {run, delay}; return 1; };
+        window.clearTimeout = () => { delayed = null; };
+        const polls = () => messages.filter(event => event.type === "bindings").length;
+        const formerly = polls();
+        command({type:"config", visible:true, saverIntervalSec:10, bindings:[binding],
+            rules:[{id:"promo",scope,selector:"#promo",action:"hide"}]});
+        check(polls() === formerly + 1 && delayed.delay === 10000, "saver polls hidden DOM now");
+        check(getComputedStyle(promo).display !== "none", "saver skips hiding rules");
+        command({type:"visibility", visible:true, saverIntervalSec:10});
+        check(polls() === formerly + 1, "same saver mode does not duplicate polls");
+        clock += delayed.delay;
+        delayed.run();
+        check(polls() === formerly + 2 && delayed.delay === 10000, "saver cadence overrides binding");
+        command({type:"picker", enabled:true});
+        const saverPick = new PointerEvent("pointerdown", {bubbles:true, cancelable:true});
+        promo.dispatchEvent(saverPick);
+        check(!saverPick.defaultPrevented, "saver does not enable picker");
+        command({type:"visibility", visible:false});
+        check(delayed === null, "pause cancels saver poll");
+        command({type:"visibility", visible:true});
+        check(polls() === formerly + 2 && delayed === null, "normal mode respects hidden DOM");
+        Date.now = previousNow;
+        window.setTimeout = previousSetTimeout;
+        window.clearTimeout = previousClearTimeout;
+        delete document.hidden;
         result.textContent = "PASS";
     } catch (error) {
         result.textContent = "FAIL " + error.message;

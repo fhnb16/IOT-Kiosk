@@ -313,9 +313,16 @@ internal class FeatureSettings(
     @Composable private fun Saver() {
         var caption by remember { mutableStateOf(p.getString("caption", "").orEmpty()) }
         var interval by remember { mutableStateOf(p.getInt("slideSec", 30).toString()) }
+        var sensorSeconds by remember { mutableStateOf(p.getInt("saverSensorSec", 10).toString()) }
         var editing by remember { mutableStateOf(false) }
         var block by remember { mutableStateOf(SaverBlock.CLOCK) }
         var previewVersion by remember { mutableIntStateOf(0) }
+        Field(
+            tr("Обновление датчиков, с · 10–300", "Sensor refresh, seconds · 10–300"),
+            sensorSeconds,
+            { sensorSeconds = it },
+            number = true
+        )
         Flag("hour24", tr("24-часовые часы", "24-hour clock"), true)
         Flag(
             "shift",
@@ -328,10 +335,12 @@ internal class FeatureSettings(
         }, number = true)
         Save {
             val sec = interval.toIntOrNull()
-            if (sec == null || sec !in 10..3600) {
+            val sensors = sensorSeconds.toIntOrNull()
+            if (sec == null || sec !in 10..3600 || sensors == null || sensors !in 10..300) {
                 invalid()
             } else {
-                p.edit().putString("caption", caption).putInt("slideSec", sec).apply()
+                p.edit().putString("caption", caption).putInt("slideSec", sec)
+                    .putInt("saverSensorSec", sensors).apply()
                 previewVersion++
                 saved()
             }
@@ -590,6 +599,13 @@ internal class FeatureSettings(
             )
         )
         val connected = PanelNavigation.connected()
+        Text(
+            if (connected) {
+                tr("Специальные возможности подключены", "Accessibility connected")
+            } else {
+                tr("Специальные возможности отключены", "Accessibility disconnected")
+            }
+        )
         val recovery = remember(connected, refresh) { PanelNavigation.needsRecovery(a) }
         if (recovery) {
             Text(
@@ -605,7 +621,7 @@ internal class FeatureSettings(
                     a.notice("Системные настройки недоступны", "System settings unavailable")
                 }
         }) {
-            Text(tr("Системные действия навигации", "System navigation actions"))
+            Text(tr("Открыть специальные возможности", "Open Accessibility settings"))
         }
         OtherApps()
     }
@@ -617,16 +633,15 @@ internal class FeatureSettings(
             rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                 overlaysAllowed = Settings.canDrawOverlays(a)
             }
+        val manager = a.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
         val message = when (status) {
-            BridgeState.OFF -> tr(
-                "Используется служба специальных возможностей",
-                "Using Accessibility"
-            )
+            BridgeState.OFF -> tr("Shizuku отключён в IOT Kiosk", "Shizuku disabled in IOT Kiosk")
 
-            BridgeState.MISSING -> tr(
-                "Менеджер Shizuku остановлен или отсутствует",
-                "Shizuku is stopped or missing"
-            )
+            BridgeState.MISSING -> if (manager == null) {
+                tr("Менеджер Shizuku недоступен", "Shizuku manager unavailable")
+            } else {
+                tr("Сервер Shizuku не подключён", "Shizuku server disconnected")
+            }
 
             BridgeState.DENIED -> tr(
                 "Требуется разрешение в Shizuku",
@@ -640,16 +655,43 @@ internal class FeatureSettings(
 
             BridgeState.READY -> tr("Shizuku подключён", "Shizuku connected")
 
+            BridgeState.RETRYING -> tr(
+                "Связь со службой потеряна. Повторяем подключение.",
+                "Navigation service disconnected. Retrying."
+            )
+
+            BridgeState.STOPPED -> tr(
+                "Служба не ответила. Проверьте Shizuku и повторите подключение.",
+                "Navigation service unavailable. Check Shizuku and reconnect."
+            )
+
             BridgeState.UNSUPPORTED -> tr(
                 "Требуется Shizuku 13+ и поддержка команд прошивкой",
                 "Requires Shizuku 13+ and firmware navigation commands"
             )
         }
         Text(
-            tr("Служба навигации", "Navigation backend"),
+            "Shizuku",
             style = MaterialTheme.typography.titleMedium
         )
         Text(message)
+        if (manager != null) {
+            OutlinedButton(onClick = {
+                runCatching { a.startActivity(manager) }.onFailure {
+                    a.notice("Менеджер Shizuku недоступен", "Shizuku manager unavailable")
+                }
+            }) { Text(tr("Открыть менеджер Shizuku", "Open Shizuku manager")) }
+            if (status == BridgeState.MISSING || status == BridgeState.STOPPED) {
+                Text(
+                    tr(
+                        "При запуске через ADB перезапустите Shizuku после перезагрузки. " +
+                            "Для root режим автозапуска настраивается в менеджере Shizuku.",
+                        "Restart Shizuku after each reboot when using ADB. " +
+                            "Root users can configure startup in the Shizuku manager."
+                    )
+                )
+            }
+        }
         OutlinedButton(onClick = {
             NavigationBridge.enable(a)
         }) { Text(tr("Подключить Shizuku", "Connect Shizuku")) }

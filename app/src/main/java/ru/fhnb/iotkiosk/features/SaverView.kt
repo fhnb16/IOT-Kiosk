@@ -123,6 +123,7 @@ internal class SaverView(
             "tnum"
     }
     private val caption = line(15f)
+    private val samplingTime = line(12f).apply { gravity = Gravity.END }
     private val roomRows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val blocks = mapOf(
         SaverBlock.CLOCK to clock,
@@ -278,10 +279,7 @@ internal class SaverView(
         } else {
             activity.words("Погода пока недоступна", "Weather unavailable")
         }
-        // Keep the room list inside even a compact landscape display; each row is touchable.
-        val capacity = ((height - activity.dp(96)) / activity.dp(48)).coerceIn(1, 8)
-        tileSnapshot = tiles().take(capacity)
-        renderReadings(now.time)
+        refreshReadings(now.time, true)
         blocks.forEach { (block, view) ->
             val hasContent = when (block) {
                 SaverBlock.CAPTION -> caption.text.isNotBlank()
@@ -295,6 +293,33 @@ internal class SaverView(
         main.removeCallbacks(minute)
         main.postDelayed(minute, 60_000 - (now.time % 60_000))
     }
+    internal fun refreshReadings(now: Long = System.currentTimeMillis(), force: Boolean = false) {
+        val capacity = ((height - activity.dp(96)) / activity.dp(48)).coerceIn(1, 8)
+        val latest = tiles().take(capacity)
+        val redraw = force || latest.size != tileSnapshot.size || latest.indices.any { i ->
+            val old = tileSnapshot[i]
+            val fresh = latest[i]
+            old.name != fresh.name || old.value != fresh.value || old.id != fresh.id ||
+                (now - old.updatedAt) / 60_000 != (now - fresh.updatedAt) / 60_000
+        }
+        tileSnapshot = latest
+        latest.maxOfOrNull { it.updatedAt }?.let { time ->
+            val stamp = DateFormat.format("HH:mm:ss", time)
+            samplingTime.text = activity.words("Последний опрос в $stamp", "Last sampled at $stamp")
+        }
+        if (redraw) {
+            renderReadings(now)
+            roomRows.visibility =
+                if (latest.isNotEmpty() &&
+                    styles.getValue(SaverBlock.ROOMS).visible
+                ) {
+                    VISIBLE
+                } else {
+                    GONE
+                }
+        }
+    }
+
     private fun renderReadings(now: Long) {
         roomRows.removeAllViews()
         if (tileSnapshot.isEmpty()) return
@@ -347,20 +372,10 @@ internal class SaverView(
             }
             addRow(name, cells, false, tile)
         }
-        if (commonAge != null && commonAge >= 5) {
-            roomRows.addView(
-                line(style.size * .78f).apply {
-                    text =
-                        activity.words(
-                            "Обновлено $commonAge мин назад",
-                            "Updated $commonAge min ago"
-                        )
-                    gravity = Gravity.END
-                    setTextColor(Color.parseColor(style.color))
-                    alpha = .78f
-                }
-            )
-        }
+        samplingTime.textSize = style.size * .78f
+        samplingTime.setTextColor(Color.parseColor(style.color))
+        samplingTime.alpha = .78f
+        roomRows.addView(samplingTime)
     }
 
     private fun updateWeather() {

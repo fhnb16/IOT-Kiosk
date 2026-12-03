@@ -35,6 +35,18 @@ class PanelDisplay(
     private val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
     private val proximity = sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
     private var cover: View? = null
+    internal val sensorInterval: Int?
+        get() = if (cover is SaverView &&
+            prefs.getBoolean(SaverBlock.ROOMS.field("visible"), true)
+        ) {
+            prefs.getInt("saverSensorSec", 10).coerceIn(10, 300)
+        } else {
+            null
+        }
+
+    internal fun onReadingsChanged() {
+        (cover as? SaverView)?.refreshReadings()
+    }
     private var dimBeforeCover = -1f
     private var beforeSchedule: Float? = null
     private var brightnessPlan: BrightnessPlan? = null

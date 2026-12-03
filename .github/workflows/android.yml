@@ -107,7 +107,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(app/build/outputs/apk/*/release/*.apk app/build/outputs/mapping/*Release/mapping.txt)
+          for flavor in webview gecko; do
+            cp "app/build/outputs/mapping/${flavor}Release/mapping.txt" "$RUNNER_TEMP/mapping-$flavor.txt"
+          done
+          files=(app/build/outputs/apk/*/release/*.apk "$RUNNER_TEMP/mapping-webview.txt" "$RUNNER_TEMP/mapping-gecko.txt")
           gh release create "v$VN-unsigned" "${files[@]}" --target "$GITHUB_SHA" --title "IOT Kiosk $VN (unsigned)" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
       - name: Publish stable release
         if: steps.release-build.outputs.signed == 'true'

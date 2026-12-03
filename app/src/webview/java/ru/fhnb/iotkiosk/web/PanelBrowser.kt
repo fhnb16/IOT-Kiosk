@@ -42,7 +42,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private var lastFlush = -30_000L
     private var ua: String? = null
     private var zoom = 100
-    private var active = true
+    private val active: Boolean get() = state.active
     private val flushCookies = object : Runnable {
         override fun run() {
             if (web == null || !active) return
@@ -117,19 +117,21 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     fun engineVersion(): String =
         WebViewCompat.getCurrentWebViewPackage(activity)?.versionName ?: "unknown"
 
-    fun resume() {
-        active = true
+    fun resume(saverIntervalSec: Int? = null) {
+        if (!state.setVisibility(true, saverIntervalSec)) return
         web?.apply {
             onResume()
             resumeTimers()
         }
         scheduleCookieFlush()
-        sendDomCommand(JSONObject().put("type", "visibility").put("visible", true))
+        web?.let(::registerDocumentScript)
+        sendDomCommand(state.visibilityForPage())
     }
 
     fun pause() {
-        active = false
-        sendDomCommand(JSONObject().put("type", "visibility").put("visible", false))
+        if (!state.setVisibility(false)) return
+        web?.let(::registerDocumentScript)
+        sendDomCommand(state.visibilityForPage())
         exitFullscreen()
         web?.apply {
             onPause()
@@ -231,7 +233,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             if (data.optString("type") == "ready") {
                 reply = proxy
                 customCss = data.optBoolean("customCss")
-                sendDomCommand(state.configForPage().put("visible", active))
+                sendDomCommand(state.configForPage())
             } else if (data.optString("type") == "styleCapability") {
                 customCss = data.optBoolean("customCss")
             } else {

@@ -17,14 +17,23 @@ class PanelNavigation : AccessibilityService() {
         active.value = WeakReference(this)
         val boot = bootNumber()
         if (boot >= 0) observation(this).edit().putInt("connectedBoot", boot).apply()
-        if (userUnlocked()) PerimeterWindows.refresh()
+        if (userUnlocked()) NavigationBridge.install(this)
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
     override fun onUnbind(intent: Intent?): Boolean {
+        release()
+        return super.onUnbind(intent)
+    }
+    override fun onDestroy() {
+        release()
+        super.onDestroy()
+    }
+
+    private fun release() {
+        if (active.value.get() !== this) return
         active.value = WeakReference(null)
         if (userUnlocked()) PerimeterWindows.refresh()
-        return super.onUnbind(intent)
     }
 
     companion object {

@@ -156,6 +156,23 @@ internal class BrowserState(
         error("Renderer stopped", crashed = true)
     }
 
+    var active = true
+        private set
+    private var saverIntervalSec: Int? = null
+
+    fun setVisibility(active: Boolean, saverIntervalSec: Int? = null): Boolean {
+        val interval = if (active) saverIntervalSec?.coerceIn(10, 300) else null
+        if (this.active == active && this.saverIntervalSec == interval) return false
+        this.active = active
+        this.saverIntervalSec = interval
+        return true
+    }
+
+    fun visibilityForPage(): JSONObject = withVisibility(JSONObject().put("type", "visibility"))
+
+    private fun withVisibility(data: JSONObject): JSONObject = data.put("visible", active)
+        .put("saverIntervalSec", saverIntervalSec ?: JSONObject.NULL)
+
     fun configForPage(includeCustomStyles: Boolean = true): JSONObject {
         val config = JSONObject(configuration.toString()).put("type", "config")
         val styles = config.remove("customStyles") as? JSONObject
@@ -165,7 +182,7 @@ internal class BrowserState(
                 config.put("customStyles", JSONObject().put(exact, it))
             }
         }
-        return config
+        return withVisibility(config)
     }
 
     fun domEvent(data: JSONObject) {

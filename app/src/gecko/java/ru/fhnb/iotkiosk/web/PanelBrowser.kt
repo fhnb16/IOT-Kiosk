@@ -30,7 +30,6 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private var customCss by mutableStateOf(false)
     private var canGoBack = false
     private var fullscreen = false
-    private var active = true
     private var ua: String? = null
     private var zoom = 100
     private var scroll = 0 to 0
@@ -114,15 +113,15 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         current.settings.userAgentOverride = ua?.takeUnless { it == "desktop" }
     }
 
-    fun resume() {
-        active = true
+    fun resume(saverIntervalSec: Int? = null) {
+        if (!state.setVisibility(true, saverIntervalSec)) return
         session?.setActive(true)
-        sendDomCommand(JSONObject().put("type", "visibility").put("visible", true))
+        sendDomCommand(state.visibilityForPage())
     }
 
     fun pause() {
-        active = false
-        sendDomCommand(JSONObject().put("type", "visibility").put("visible", false))
+        if (!state.setVisibility(false)) return
+        sendDomCommand(state.visibilityForPage())
         session?.setActive(false)
     }
 
@@ -164,7 +163,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         state.view.addView(display, 0, FrameLayout.LayoutParams(-1, -1))
         current.open(engine)
         display.setSession(current)
-        current.setActive(active)
+        current.setActive(state.active)
         engine.webExtensionController.ensureBuiltIn(
             EXTENSION_URL,
             EXTENSION_ID
@@ -370,8 +369,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         if (current.isOpen) current.close()
     }
 
-    private fun domConfiguration(): JSONObject =
-        state.configForPage().put("zoom", zoom).put("visible", active)
+    private fun domConfiguration(): JSONObject = state.configForPage().put("zoom", zoom)
 
     private companion object {
         const val EXTENSION_URL = "resource://android/assets/kiosk-dom/"

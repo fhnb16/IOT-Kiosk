@@ -223,7 +223,10 @@ class LauncherActivity : ComponentActivity() {
         when (event?.optString("type")) {
             "selection" -> if (mode != "KIOSK" && page == Page.WEB) selection = event
 
-            "bindings" -> dom.observe(event)
+            "bindings" -> {
+                dom.observe(event)
+                display.onReadingsChanged()
+            }
 
             "styleRejected" -> say(
                 t("Движок страницы отклонил правило CSS", "Page engine rejected a CSS rule")
@@ -294,7 +297,17 @@ class LauncherActivity : ComponentActivity() {
         syncEngine()
     }
     private fun syncEngine() {
-        if (active && !cover && page == Page.WEB) engine?.resume() else engine?.pause()
+        val interval = display.sensorInterval
+        when {
+            !active || mode == "SAFEMODE" -> engine?.pause()
+
+            interval != null && dom.bindings.length() > 0 && !needsManualLoad ->
+                browser().resume(interval)
+
+            !cover && page == Page.WEB -> engine?.resume()
+
+            else -> engine?.pause()
+        }
     }
     internal fun applyOptions(new: Options) {
         val old = options
@@ -617,17 +630,26 @@ class LauncherActivity : ComponentActivity() {
             },
             command = {
                 when (it) {
-                    LanAction.RELOAD -> checkNotNull(engine).reload()
+                    LanAction.RELOAD -> requestPage()
                     LanAction.SAVER -> display.saver()
                     LanAction.WAKE -> display.back()
                 }
             },
-            available = { active && page == Page.SETTINGS && mode !in listOf("KIOSK", "SAFEMODE") }
+            available = { active && mode !in listOf("KIOSK", "SAFEMODE") }
         )
         val session = LanSession(this, controller)
         lan = session
         io {
-            val info = withContext(Dispatchers.IO) { session.open() }
+            var opened = false
+            val info = try {
+                val port = prefs.getInt("lanPort", LanSession.DEFAULT_PORT)
+                withContext(Dispatchers.IO) { session.open(port) }.also { opened = true }
+            } finally {
+                if (!opened || lan !== session) {
+                    session.close()
+                    if (lan === session) lan = null
+                }
+            }
             if (lan === session && active) {
                 lanInfo = info
                 handler.postDelayed(endLan, 15 * 60_000L)

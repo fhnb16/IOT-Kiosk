@@ -19,6 +19,7 @@ object DisplayProfile {
             "days" to 0..127,
             "lightLux" to 2..10000,
             "slideSec" to 10..3600,
+            "saverSensorSec" to 10..300,
             "assistTimeout" to 5..600,
             "assistHeight" to 30..90,
             "dropSize" to 24..56

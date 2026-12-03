@@ -3,35 +3,27 @@ package ru.fhnb.iotkiosk
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.BindException
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
-import java.security.KeyPairGenerator
-import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.Principal
-import java.security.PrivateKey
 import java.security.SecureRandom
-import java.security.cert.X509Certificate
+import java.util.Locale
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509KeyManager
-import javax.security.auth.x500.X500Principal
 import org.json.JSONObject
 
 /** One local administration session. Closing the control screen's activity revokes its token. */
 internal class LanSession(private val context: Context, private val controller: LanController) :
     AutoCloseable {
-    @Volatile private var listener: SSLServerSocket? = null
+    @Volatile private var listener: ServerSocket? = null
 
     @Volatile private var client: Socket? = null
 
@@ -39,16 +31,19 @@ internal class LanSession(private val context: Context, private val controller: 
 
     @Volatile private var expiresAt = 0L
     private var nextAction = 0L
+    private val random = SecureRandom()
+    private val pin = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000))
     private val secret = Base64.encodeToString(
-        ByteArray(24).also { SecureRandom().nextBytes(it) },
+        ByteArray(24).also(random::nextBytes),
         Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
     )
     private val failures = mutableMapOf<String, Pair<Int, Long>>()
+    private var totalPinFailures = 0
     private val clock get() = android.os.SystemClock.elapsedRealtime()
 
     // This thread owns the server socket and records failures before its final cleanup.
     @Suppress("TooGenericExceptionCaught")
-    fun open(port: Int = 8080): String {
+    fun open(port: Int = DEFAULT_PORT): String {
         require(port in 1024..65535)
         check(!closed && listener == null) { "Session closed" }
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -63,69 +58,7 @@ internal class LanSession(private val context: Context, private val controller: 
         val link = cm.getLinkProperties(network)?.linkAddresses?.firstOrNull {
             it.address is Inet4Address && it.address.isSiteLocalAddress
         } ?: error("Private IPv4")
-        val alias = "iotkiosk.lan.tls"
-        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!keys.containsAlias(alias)) {
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").apply {
-                initialize(
-                    KeyGenParameterSpec.Builder(
-                        alias,
-                        KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                    )
-                        .setKeySize(
-                            2048
-                        ).setDigests(
-                            KeyProperties.DIGEST_SHA256,
-                            KeyProperties.DIGEST_SHA384,
-                            KeyProperties.DIGEST_SHA512
-                        )
-                        .setSignaturePaddings(
-                            KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
-                            KeyProperties.SIGNATURE_PADDING_RSA_PSS
-                        )
-                        .setCertificateSubject(X500Principal("CN=IOT Kiosk")).build()
-                )
-            }.generateKeyPair()
-        }
-        val privateKey = keys.getKey(alias, null) as PrivateKey
-        val chain = keys.getCertificateChain(alias).map { it as X509Certificate }.toTypedArray()
-        val manager = object : X509KeyManager {
-            override fun getClientAliases(
-                keyType: String?,
-                issuers: Array<out Principal>?
-            ): Array<String>? = null
-            override fun chooseClientAlias(
-                keyType: Array<out String>?,
-                issuers: Array<out Principal>?,
-                socket: Socket?
-            ): String? = null
-            override fun getServerAliases(
-                keyType: String?,
-                issuers: Array<out Principal>?
-            ): Array<String>? = if (keyType == "RSA") arrayOf(alias) else null
-            override fun chooseServerAlias(
-                keyType: String?,
-                issuers: Array<out Principal>?,
-                socket: Socket?
-            ): String? = if (keyType == "RSA") alias else null
-            override fun getCertificateChain(requested: String?): Array<X509Certificate>? =
-                if (requested == alias) chain.clone() else null
-            override fun getPrivateKey(requested: String?): PrivateKey? = if (requested ==
-                alias
-            ) {
-                privateKey
-            } else {
-                null
-            }
-        }
-        val ssl = SSLContext.getInstance("TLS").apply { init(arrayOf(manager), null, null) }
-        val server = ssl.serverSocketFactory.createServerSocket(
-            port,
-            4,
-            link.address
-        ) as SSLServerSocket
-        server.enabledProtocols =
-            server.supportedProtocols.filter { it in setOf("TLSv1.2", "TLSv1.3") }.toTypedArray()
+        val server = bind(link.address, port)
         server.soTimeout = 1_000
         synchronized(this) {
             if (closed || listener != null) {
@@ -135,12 +68,12 @@ internal class LanSession(private val context: Context, private val controller: 
             expiresAt = clock + TimeUnit.MINUTES.toMillis(15)
             listener = server
         }
-        val authority = "${link.address.hostAddress}:$port"
+        val authority = "${link.address.hostAddress}:${server.localPort}"
         Thread({
             try {
                 while (valid()) {
                     val socket = try {
-                        server.accept() as SSLSocket
+                        server.accept()
                     } catch (_: java.net.SocketTimeoutException) {
                         continue
                     }
@@ -151,11 +84,10 @@ internal class LanSession(private val context: Context, private val controller: 
                             if (valid() &&
                                 sameSubnet(link.address, it.inetAddress, link.prefixLength)
                             ) {
-                                it.startHandshake()
                                 handle(it, authority)
                             }
                         } catch (_: IOException) {
-                            // A peer can drop a TLS connection at any time.
+                            // A peer can drop its connection at any time.
                         } finally {
                             client = null
                         }
@@ -167,10 +99,25 @@ internal class LanSession(private val context: Context, private val controller: 
                 close()
             }
         }, "panel-local-settings").apply { isDaemon = true }.start()
-        val cert = MessageDigest.getInstance(
-            "SHA-256"
-        ).digest(keys.getCertificate(alias).encoded).hex()
-        return listOf("https://$authority/", "", secret, "", "SHA-256", cert).joinToString("\n")
+        return "http://$authority/\n$pin"
+    }
+
+    private fun bind(address: InetAddress, port: Int): ServerSocket {
+        fun attempt(portNumber: Int): ServerSocket {
+            val server = ServerSocket()
+            try {
+                server.bind(InetSocketAddress(address, portNumber), 4)
+                return server
+            } catch (error: IOException) {
+                server.close()
+                throw error
+            }
+        }
+        return try {
+            attempt(port)
+        } catch (_: BindException) {
+            attempt(0)
+        }
     }
 
     private fun sameSubnet(local: InetAddress, remote: InetAddress, prefix: Int): Boolean {
@@ -245,7 +192,7 @@ internal class LanSession(private val context: Context, private val controller: 
             }
             if (!valid()) throw LanError("403 Forbidden", "session_closed")
             if (header["host"] != authority ||
-                header["origin"]?.let { it != "https://$authority" } == true ||
+                header["origin"]?.let { it != "http://$authority" } == true ||
                 header["sec-fetch-site"] == "cross-site"
             ) {
                 throw LanError("403 Forbidden", "origin_mismatch")
@@ -261,11 +208,12 @@ internal class LanSession(private val context: Context, private val controller: 
                     if (page) "text/html" else "application/javascript"
                 )
             }
-            if (path !in setOf("/config", "/action")) throw LanError("404 Not Found", "not_found")
-            authenticate(socket.inetAddress, header["authorization"])
+            if (path !in setOf("/login", "/config", "/action")) {
+                throw LanError("404 Not Found", "not_found")
+            }
             fun body(max: Int): JSONObject {
                 if (header["origin"] !=
-                    "https://$authority"
+                    "http://$authority"
                 ) {
                     throw LanError("403 Forbidden", "origin_mismatch")
                 }
@@ -290,6 +238,16 @@ internal class LanSession(private val context: Context, private val controller: 
                 } catch (_: org.json.JSONException) {
                     throw LanError("400 Bad Request", "invalid_json")
                 }
+            }
+            if (path == "/login") {
+                if (method != "POST") throw LanError("405 Method Not Allowed", "method_not_allowed")
+                authenticatePin(socket.inetAddress, body(128).optString("pin"))
+                val data = JSONObject().put("token", secret)
+                return respond("200 OK", data.toString().toByteArray(Charsets.UTF_8))
+            }
+            val supplied = header["authorization"].orEmpty()
+            if (!MessageDigest.isEqual("Bearer $secret".toByteArray(), supplied.toByteArray())) {
+                throw LanError("401 Unauthorized", "session_closed")
             }
             val result = when {
                 method == "GET" && path == "/config" -> controller.snapshot(::valid)
@@ -322,20 +280,14 @@ internal class LanSession(private val context: Context, private val controller: 
         }
     }
 
-    private fun authenticate(address: InetAddress, header: String?) {
+    private fun authenticatePin(address: InetAddress, candidate: String) {
         val ip = address.hostAddress.orEmpty()
         failures.entries.removeAll { clock - it.value.second >= TimeUnit.MINUTES.toMillis(5) }
-        if ((failures[ip]?.first ?: 0) >= 5) throw LanError("429 Too Many Requests", "try_later")
-        if (!MessageDigest.isEqual(
-                "Bearer $secret".toByteArray(),
-                header.orEmpty().toByteArray()
-            )
-        ) {
-            if (failures.size >= 128 &&
-                ip !in failures
-            ) {
-                throw LanError("429 Too Many Requests", "try_later")
-            }
+        if (totalPinFailures >= 20 || (failures[ip]?.first ?: 0) >= 5) {
+            throw LanError("429 Too Many Requests", "try_later")
+        }
+        if (!MessageDigest.isEqual(pin.toByteArray(), candidate.toByteArray())) {
+            totalPinFailures++
             failures[ip] = ((failures[ip]?.first ?: 0) + 1) to clock
             throw LanError("401 Unauthorized", "invalid_code")
         }
@@ -351,8 +303,9 @@ internal class LanSession(private val context: Context, private val controller: 
         listener = null
     }
 
-    private companion object {
-        const val TAG = "IOTKioskLAN"
-        val headerName = Regex("[a-z0-9!#$%&'*+.^_`|~-]+")
+    companion object {
+        const val DEFAULT_PORT = 18_765
+        private const val TAG = "IOTKioskLAN"
+        private val headerName = Regex("[a-z0-9!#$%&'*+.^_`|~-]+")
     }
 }

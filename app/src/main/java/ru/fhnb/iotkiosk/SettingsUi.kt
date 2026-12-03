@@ -360,13 +360,40 @@ private data class SettingDestination(
 
             "lan" -> {
                 if (a.lanInfo.isBlank()) {
-                    Action(a.t("Открыть доступ по LAN", "Open LAN access")) {
-                        a.prompt =
-                            "lan"
+                    var port by remember {
+                        mutableStateOf(
+                            a.prefs.getInt("lanPort", LanSession.DEFAULT_PORT).toString()
+                        )
                     }
+                    OutlinedTextField(
+                        port,
+                        { port = it.filter(Char::isDigit).take(5) },
+                        label = { Text(a.t("Порт HTTP", "HTTP port")) },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = KeyboardType.Number
+                        )
+                    )
+                    Text(
+                        a.t(
+                            "Сеанс на 15 минут. Если порт занят, панель выберет свободный.",
+                            "15-minute session. The panel selects a free port if needed."
+                        )
+                    )
+                    Button(enabled = !a.busy && port.toIntOrNull() in 1024..65535, onClick = {
+                        a.prefs.edit().putInt("lanPort", port.toInt()).apply()
+                        a.requestLan()
+                    }) { Text(a.t("Открыть доступ по LAN", "Open LAN access")) }
                 } else {
+                    val lines = a.lanInfo.lines()
                     SelectionContainer {
-                        Text(a.lanInfo, style = MaterialTheme.typography.bodySmall)
+                        Column {
+                            Text(lines.first(), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "PIN  " + lines.last(),
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                        }
                     }
                     Action(a.t("Закрыть доступ по LAN", "Close LAN access")) { a.stopLan() }
                 }
@@ -531,6 +558,7 @@ private data class SettingDestination(
                 perform { device.restoreBrightness() }
             }
         }
+        AdbControls(a)
         if (device.owner) {
             Section("Device Owner")
             Action(a.t("Перезагрузить устройство", "Restart device")) { reboot = true }
@@ -578,6 +606,62 @@ private data class SettingDestination(
     }
 }
 
+@Composable private fun AdbControls(a: LauncherActivity) {
+    var confirm by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    Section("ADB")
+    OutlinedButton(onClick = { confirm = true }, enabled = !a.busy) {
+        Text(a.t("Перезапустить ADB", "Restart ADB"))
+    }
+    if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(a.t("Перезапустить ADB?", "Restart ADB?")) },
+            text = {
+                Text(
+                    a.t(
+                        "Соединение с компьютером кратко прервётся. Требуется доступ root.",
+                        "The computer will briefly disconnect. Root access is required."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    a.io {
+                        status =
+                            a.t("Ожидание root и перезапуска…", "Waiting for root and restart…")
+                        status = when (restartAdb()) {
+                            AdbRestart.VERIFIED -> a.t("ADB перезапущен", "ADB restarted")
+
+                            AdbRestart.DISABLED -> a.t(
+                                "Включите отладку в настройках Android",
+                                "Enable debugging in Android settings"
+                            )
+
+                            AdbRestart.NO_ROOT -> a.t(
+                                "Root недоступен или доступ отклонён",
+                                "Root unavailable or permission denied"
+                            )
+
+                            AdbRestart.TIMEOUT -> a.t("Истекло время ожидания", "Request timed out")
+
+                            AdbRestart.UNVERIFIED -> a.t(
+                                "Не удалось подтвердить перезапуск ADB",
+                                "Could not verify an ADB restart"
+                            )
+                        }
+                    }
+                }) { Text(a.t("Перезапустить", "Restart")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text(a.t("Отмена", "Cancel")) }
+            }
+        )
+    }
+}
+
 @Composable internal fun PanelDialogs(a: LauncherActivity) {
     val prompt = a.prompt
     if (prompt in listOf("create", "verify")) {
@@ -615,49 +699,33 @@ private data class SettingDestination(
                 TextButton(onClick = { a.cancelPrompt() }) { Text(a.t("Отмена", "Cancel")) }
             }
         )
-    } else if (prompt in listOf("enterKiosk", "lan")) {
-        val kiosk = prompt == "enterKiosk"
+    } else if (prompt == "enterKiosk") {
         AlertDialog(
             onDismissRequest = {
                 a.cancelPrompt()
             },
             title = {
                 Text(
-                    if (kiosk) {
-                        a.t(
-                            "Включить киоск?",
-                            "Enable kiosk?"
-                        )
-                    } else {
-                        a.t("Доступ из локальной сети", "Local network access")
-                    }
+                    a.t(
+                        "Включить киоск?",
+                        "Enable kiosk?"
+                    )
                 )
             },
             text = {
                 Text(
-                    if (kiosk) {
-                        a.t(
-                            "Для выхода нажмите пять раз в левом верхнем углу и введите PIN. " +
-                                "Системная блокировка требует Device Owner.",
-                            "To exit, tap the top-left corner five times and enter the PIN. " +
-                                "System lock requires Device Owner."
-                        )
-                    } else {
-                        a.t(
-                            "Сеанс HTTPS на 15 минут. Сверьте отпечаток сертификата " +
-                                "на компьютере и введите код с панели. " +
-                                "Сеанс закроется при сворачивании приложения.",
-                            "HTTPS session for 15 minutes. Compare the certificate " +
-                                "fingerprint on your computer and enter the panel code. " +
-                                "Leaving the app closes the session."
-                        )
-                    }
+                    a.t(
+                        "Для выхода нажмите пять раз в левом верхнем углу и введите PIN. " +
+                            "Системная блокировка требует Device Owner.",
+                        "To exit, tap the top-left corner five times and enter the PIN. " +
+                            "System lock requires Device Owner."
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     a.cancelPrompt()
-                    if (kiosk) a.changeMode("KIOSK") else a.requestLan()
+                    a.changeMode("KIOSK")
                 }) { Text(a.t("Включить", "Enable")) }
             },
             dismissButton = {

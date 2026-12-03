@@ -1,5 +1,6 @@
 package ru.fhnb.iotkiosk
 
+import android.app.ActivityManager
 import android.app.Application
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
@@ -28,6 +29,8 @@ import javax.crypto.spec.PBEKeySpec
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.fhnb.iotkiosk.features.NavigationBridge
+import ru.fhnb.iotkiosk.features.panelPrefs
 
 internal const val START_URL = "https://yandex.ru/iot"
 
@@ -199,6 +202,7 @@ internal fun Context.bootNumber(): Int =
 class PanelApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (userUnlocked() && isMainProcess()) startSavedNavigation()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
@@ -218,6 +222,24 @@ class PanelApplication : Application() {
                 previous?.uncaughtException(thread, error)
             }
         }
+    }
+
+    private fun isMainProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= 28) {
+            Application.getProcessName()
+        } else {
+            getSystemService(ActivityManager::class.java)?.runningAppProcesses
+                ?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
+        }
+        return name == packageName
+    }
+}
+
+private fun Context.startSavedNavigation() {
+    if (panelPrefs.getBoolean("outsideEdges", false) ||
+        panelPrefs.getBoolean("useShizuku", false)
+    ) {
+        NavigationBridge.install(this)
     }
 }
 
@@ -258,6 +280,7 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         if (!context.userUnlocked()) return
+        context.startSavedNavigation()
         runCatching { DeviceControls.restoreConfirmedAfterBoot(context) }
             .onFailure { android.util.Log.w("PanelBoot", "Backlight recovery failed", it) }
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
