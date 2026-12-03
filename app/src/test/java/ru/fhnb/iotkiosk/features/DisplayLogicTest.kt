@@ -55,6 +55,28 @@ class DisplayLogicTest {
         assertEquals(PillGesture.RECENTS, GestureClassifier.pill(65f, 3f, 200, true, 30))
     }
 
+    @Test fun customSwipeThresholdsApplyAtRelease() {
+        assertEquals(PillGesture.NONE, GestureClassifier.pill(0f, 35f, 480, true, 44, 500))
+        assertEquals(PillGesture.HOME, GestureClassifier.pill(0f, 55f, 499, true, 44, 500))
+        assertEquals(PillGesture.RECENTS, GestureClassifier.pill(0f, 55f, 500, true, 44, 500))
+    }
+
+    @Test fun gestureProfilesValidatePackageAndModeBeforeImport() {
+        val data = org.json.JSONObject().put(
+            "com.example.reader",
+            "HIDDEN"
+        ).put("com.example.notes", "DOUBLE_BACK")
+        val parsed = AppGestures.read(data.toString())
+        assertEquals(AppGestureMode.HIDDEN, parsed["com.example.reader"])
+        assertEquals(AppGestureMode.DOUBLE_BACK, parsed["com.example.notes"])
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            AppGestures.read(data.put("com.example.reader", "UNKNOWN").toString())
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            AppGestures.read(org.json.JSONObject().put("bad/package", "HIDDEN").toString())
+        }
+    }
+
     @Test fun diagonalsAndAbortedSwipesAreNotTaps() {
         assertEquals(PillGesture.NONE, GestureClassifier.pill(44f, 50f, 500, true, 30))
         assertEquals(PillGesture.NONE, GestureClassifier.pill(1f, 2f, 500, true, 30))

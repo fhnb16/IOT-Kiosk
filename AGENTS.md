@@ -51,23 +51,23 @@ IOT Kiosk — домашний экран и веб-панель для SONOFF N
 
 ## Как подписать обновление для установленной панели
 
-Последнее проверенное обновление панели — WebView Universal `0.1.0.10`, `versionCode=10010`, коммит `ff6b360`. Агент собрал **`:app:assembleWebviewRelease` для `ru.fhnb.iotkiosk`** и подписал сборку локальным ключом разработчика. Android сверяет сертификат приложения при каждом обновлении поверх пользовательских данных.
+На панели проверена WebView Universal `0.1.0.11`, `versionCode=10011`, со сборкой настроек жестов поверх `8fced67`. Агент собрал **`:app:assembleWebviewRelease` для `ru.fhnb.iotkiosk`** и подписал сборку локальным ключом разработчика. Для релиза отдельно подготовлен APK из чистого тега `v0.1.0.11` в `build/panel-release-assets/v0.1.0.11`. Android сверяет сертификат приложения при каждом обновлении поверх пользовательских данных.
 
 | Назначение | Хранилище и alias на этой машине | SHA-256 сертификата подписанта |
 |---|---|---|
 | Основная установка панели, `ru.fhnb.iotkiosk` | `D:\Git\IOTKiosk\build\local-signing\development-only.p12`, PKCS#12, alias `local-verification` | `39942498032401bfe1cf69530cdb71094500e74cd030f2c8681ad8afe841d014` |
 | Отдельное приложение `ru.fhnb.iotkiosk.debug` | `%USERPROFILE%\.android\debug.keystore`, alias `androiddebugkey`. Gradle подписывает `:app:assembleWebviewDebug` автоматически | `cf723d7fd45ff2a81eca7a0e4132f2db2aa85e6ed5a3cdb17c97ae9fe7d56780` |
-| Опубликованный GitHub APK `v0.1.0.10`, `ru.fhnb.iotkiosk` | Подпись CI | `9fc226bd3d1b6431669f3dca4e639aaf8ffb9376cfeab1883fbc19ff3aae6796` |
+| Опубликованный GitHub APK `v0.1.0.11`, `ru.fhnb.iotkiosk` | Подпись CI | `9fc226bd3d1b6431669f3dca4e639aaf8ffb9376cfeab1883fbc19ff3aae6796` |
 
 **Доступ к локальному ключу.** В каталоге `build\local-signing\` лежат хранилище, `password.dpapi` и скрипт `run.ps1`. Пароль зашифрован Windows DPAPI для учётной записи `fhnb16` на этом ПК. Скрипт расшифровывает его в памяти и передаёт Gradle через `KEYSTORE_PASSWORD` и `KEY_PASSWORD`. Запускайте скрипт дочерним процессом PowerShell, чтобы эти переменные исчезли после сборки. Файлы каталога исключены из Git и могут исчезнуть при очистке корневого `build`. Перед очисткой сохраните их в защищённом месте вне рабочего дерева. На другом ПК потребуется исходное хранилище и пароль, переданный владельцем через защищённый канал. Создание ключа с тем же alias даст другой сертификат.
 
 Если в изолированной среде агента `password.dpapi` существует, но `ConvertTo-SecureString` выдаёт `CryptographicException`, запросите выполнение команды подписи с доступом к Windows-профилю владельца. Такая ошибка воспроизвелась в песочнице на этом ПК. В контексте владельца тот же файл открылся, и `keytool` подтвердил alias и отпечаток из таблицы.
 
-**1. Собрать APK.** В PowerShell из корня проекта укажите код целевой версии явно. Ниже воспроизводится выпуск `0.1.0.10`. Для новой версии подставьте соответствующий `versionCode` не ниже установленного. Скрипт формирует имя версии как `0.1.0.<Code минус 10000>` и выбирает JBR Android Studio и Android SDK из стандартных каталогов.
+**1. Собрать APK.** В PowerShell из корня проекта укажите код целевой версии явно. Ниже воспроизводится выпуск `0.1.0.11`. Для новой версии подставьте соответствующий `versionCode` не ниже установленного. Скрипт формирует имя версии как `0.1.0.<Code минус 10000>` и выбирает JBR Android Studio и Android SDK из стандартных каталогов.
 
 ```powershell
 Set-Location 'D:\Git\IOTKiosk'
-$code = 10010
+$code = 10011
 powershell.exe -File .\build\local-signing\run.ps1 -Code $code -Log "build\panel-release-$code.txt"
 if ($LASTEXITCODE -ne 0) { throw 'Сборка WebView Release завершилась ошибкой' }
 $apk = (Resolve-Path '.\app\build\outputs\apk\webview\release\app-webview-universal-release.apk').Path
@@ -76,7 +76,7 @@ $apk = (Resolve-Path '.\app\build\outputs\apk\webview\release\app-webview-univer
 Для нового checkout, где отсутствует только `run.ps1`, ту же подпись можно воспроизвести следующим блоком. Запустите его в отдельном PowerShell из корня проекта с восстановленными файлами ключа и DPAPI. Значение `$code` выбирается по тому же правилу.
 
 ```powershell
-$code = 10010
+$code = 10011
 $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:KEYSTORE_FILE = (Resolve-Path '.\build\local-signing\development-only.p12').Path

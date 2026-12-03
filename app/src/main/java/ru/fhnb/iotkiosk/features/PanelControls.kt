@@ -153,7 +153,8 @@ class PanelControls(
     }
     private val prefs = activity.panelPrefs
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
-    private val threshold = activity.dp(30)
+    private var threshold = activity.dp(GestureZones.distance(activity.panelPrefs, false))
+    private var slowMs = GestureZones.slowMs(activity.panelPrefs)
 
     private fun rounded(color: Int) = GradientDrawable().apply {
         setColor(color)
@@ -186,15 +187,15 @@ class PanelControls(
         })
     }
     private val preferenceChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key in
-            setOf("drop", "pill", "edges", "dropSize", GestureZones.SIDE, GestureZones.BOTTOM)
-        ) {
+        if (key in GestureZones.keys || key in setOf("drop", "pill", "edges", "dropSize")) {
             buildZones()
         }
     }
     private fun buildZones() {
         controls.removeAllViews()
         sideWidth = activity.dp(GestureZones.side(prefs))
+        threshold = activity.dp(GestureZones.distance(prefs, false))
+        slowMs = GestureZones.slowMs(prefs)
         edgeEnabled = prefs.getBoolean("edges", true)
         if (prefs.getBoolean("pill", true)) pill()
         if (prefs.getBoolean("drop", true)) droplet()
@@ -217,6 +218,7 @@ class PanelControls(
         var y = 0f
         var held = false
         var moved = false
+        var startedAt = 0L
         var lastTap = 0L
         val hold = Runnable {
             held = true
@@ -232,6 +234,7 @@ class PanelControls(
                     x = e.rawX
                     y = e.rawY
                     held = false
+                    startedAt = e.eventTime
                     moved = false
                     showCue(SwipeDirection.UP, zone.x + e.x, zone.y + e.y)
                     zone.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
@@ -260,9 +263,10 @@ class PanelControls(
                             GestureClassifier.pill(
                                 dx,
                                 dy,
-                                e.eventTime - e.downTime,
+                                e.eventTime - startedAt,
                                 moved,
-                                threshold
+                                threshold,
+                                slowMs
                             )
                         ) {
                             PillGesture.HOME -> onHome()

@@ -22,6 +22,8 @@ object DisplayProfile {
             "saverSensorSec" to 10..300,
             "gestureSideDp" to 16..24,
             "gestureBottomDp" to 24..32,
+            GestureZones.DISTANCE to GestureZones.distanceRange,
+            GestureZones.SLOW to GestureZones.slowRange,
             "assistTimeout" to 5..600,
             "assistHeight" to 30..90,
             "dropSize" to 24..56
@@ -38,6 +40,7 @@ object DisplayProfile {
         setOf("saverX", "saverY", "dropY") +
             SaverBlock.values().flatMap { listOf(it.field("x"), it.field("y")) }
     private val strings = mapOf(
+        AppGestures.KEY to 40000,
         "caption" to 100,
         "assistUrl" to 2048,
         "assistApp" to 260,
@@ -88,6 +91,8 @@ object DisplayProfile {
                     require(text.length <= strings.getValue(key)) { key }
                     if (key.endsWith("_color")) require(Regex("#[0-9a-fA-F]{6}").matches(text))
                     when (key) {
+                        AppGestures.KEY -> AppGestures.read(text)
+
                         "assistUrl" -> require(httpsAddress(text))
 
                         "assistMode" -> require(text in setOf("full", "app", "modal"))

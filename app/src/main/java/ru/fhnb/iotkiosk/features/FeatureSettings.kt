@@ -593,6 +593,7 @@ internal class FeatureSettings(
         Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
         Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
         GestureZoneEditor()
+        GestureCalibration()
         Text(
             tr(
                 "Удерживайте каплю для ассистента. Дважды коснитесь полоски для чёрного экрана.",
@@ -762,11 +763,23 @@ internal class FeatureSettings(
             tr("Краевые жесты поверх других приложений", "Edge gestures over other apps"),
             false
         )
-        if (outside && !overlaysAllowed) {
+        if (outside) {
+            AppGestureEditor(a)
+            if (!PanelNavigation.connected()) {
+                Text(
+                    tr(
+                        "Для профилей приложений включите специальные возможности IOT Kiosk.",
+                        "Enable IOT Kiosk accessibility to use app-specific gestures."
+                    )
+                )
+            }
+        }
+        if (outside && !PanelNavigation.connected() && !overlaysAllowed) {
             Text(
                 tr(
-                    "Для выбранных краевых жестов разрешите показ поверх окон.",
-                    "Allow display over other apps to use the selected edge gestures."
+                    "Включите службу специальных возможностей IOT Kiosk " +
+                        "или подключите Shizuku и разрешите показ поверх окон.",
+                    "Enable IOT Kiosk accessibility or connect Shizuku and allow display over other apps."
                 )
             )
         }
@@ -776,18 +789,20 @@ internal class FeatureSettings(
                 "Left edge for Back. Tap the bottom for Home or swipe up slowly for Recents."
             )
         )
-        OutlinedButton(onClick = {
-            val request =
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    android.net.Uri.parse("package:" + a.packageName)
-                )
-            runCatching {
-                overlays.launch(request)
-            }.onFailure {
-                a.notice("Системные настройки недоступны", "System settings unavailable")
-            }
-        }) { Text(tr("Разрешение на показ поверх окон", "Display over other apps")) }
+        if (outside && !PanelNavigation.connected() && !overlaysAllowed) {
+            OutlinedButton(onClick = {
+                val request =
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + a.packageName)
+                    )
+                runCatching {
+                    overlays.launch(request)
+                }.onFailure {
+                    a.notice("Системные настройки недоступны", "System settings unavailable")
+                }
+            }) { Text(tr("Разрешение на показ поверх окон", "Display over other apps")) }
+        }
     }
 
     @Composable private fun Assistant() {

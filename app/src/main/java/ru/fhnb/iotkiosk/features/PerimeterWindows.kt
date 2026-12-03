@@ -33,12 +33,21 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     private val foreground = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
     private val windows = mutableListOf<View>()
     private var shownActions = 0
+    private var windowHost: PanelNavigation? = null
+    private var profiles = emptyMap<String, AppGestureMode>()
+    private var shownPackage: String? = null
+    private var backArmedAt = -1L
     private val resize = Runnable {
         remove()
         refresh()
     }
     private val options = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == GestureZones.SIDE || key == GestureZones.BOTTOM) {
+        if (key == AppGestures.KEY) {
+            context?.let { profiles = AppGestures.load(it) }
+            remove()
+            refresh()
+        }
+        if (key in GestureZones.keys) {
             main.removeCallbacks(resize)
             main.post(resize)
         }
@@ -64,6 +73,7 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     fun install(app: Application) {
         if (context != null) return
         context = app
+        profiles = AppGestures.load(app)
         app.registerActivityLifecycleCallbacks(this)
         runCatching {
             app.getSystemService(
@@ -91,29 +101,39 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
     }
 
     private fun allowed(c: Context) = c.panelPrefs.getBoolean("outsideEdges", false) &&
-        !c.restrictedPanel && foreground.isEmpty() && Settings.canDrawOverlays(c) &&
+        !c.restrictedPanel && foreground.isEmpty() &&
         c.getSystemService(PowerManager::class.java)?.isInteractive == true &&
         c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
-        (PanelNavigation.connected() || NavigationBridge.available())
+        (
+            PanelNavigation.connected() ||
+                (Settings.canDrawOverlays(c) && NavigationBridge.available())
+            )
 
     fun refresh() {
         val c = context ?: return
-        if (!allowed(c)) {
+        val service = PanelNavigation.overlayService()
+        val scoped =
+            profiles.isNotEmpty() && c.panelPrefs.getBoolean("outsideEdges", false) &&
+                !c.restrictedPanel
+        service?.observePackages(scoped)
+        val pkg = if (scoped) service?.foregroundPackage else null
+        val hiddenForApp = scoped && (pkg == null || profiles[pkg] == AppGestureMode.HIDDEN)
+        if (!allowed(c) || hiddenForApp) {
             remove()
             return
         }
         val back = AccessibilityService.GLOBAL_ACTION_BACK
         val home = AccessibilityService.GLOBAL_ACTION_HOME
-        val accessibility = PanelNavigation.connected()
+        val accessibility = service != null
         val showBack = accessibility || NavigationBridge.supports(back)
         val showHome = accessibility || NavigationBridge.supports(home)
         val actions = (if (showBack) NavWire.bit(back) else 0) or
             (if (showHome) NavWire.bit(home) else 0)
-        if (actions == shownActions) return
+        if (actions == shownActions && windowHost === service && shownPackage == pkg) return
         remove()
         if (actions == 0) return
         runCatching {
-            val visual = if (Build.VERSION.SDK_INT >= 30) {
+            val visual = service ?: if (Build.VERSION.SDK_INT >= 30) {
                 val display = c.getSystemService(DisplayManager::class.java)
                     ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
                 c.createDisplayContext(display).createWindowContext(
@@ -142,7 +162,12 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
                 )
             }
             shownActions = actions
-        }.onFailure { remove() }
+            windowHost = service
+            shownPackage = pkg
+        }.onFailure {
+            android.util.Log.w("IOTKiosk", "Unable to attach navigation windows", it)
+            remove()
+        }
     }
 
     private fun add(c: Context, gravity: Int, width: Int, height: Int, back: Boolean) {
@@ -168,7 +193,11 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
         val params = WindowManager.LayoutParams(
             c.dp(width),
             c.dp(height),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            if (c is PanelNavigation) {
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            } else {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            },
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
@@ -201,10 +230,13 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
         var x = 0f
         var y = 0f
         var moved = false
-        val threshold = c.dp(24)
+        var startedAt = 0L
+        val threshold = c.dp(GestureZones.distance(c.panelPrefs, true))
+        val slowMs = GestureZones.slowMs(c.panelPrefs)
         target.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    startedAt = event.eventTime
                     x = event.rawX
                     y = event.rawY
                     moved = false
@@ -231,9 +263,18 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
                     val dx = event.rawX - x
                     val up = y - event.rawY
                     if (back) {
-                        if (GestureClassifier.edge(dx, up, 1, threshold) ||
-                            !moved
-                        ) {
+                        val swipe = GestureClassifier.edge(dx, up, 1, threshold)
+                        if (profiles[shownPackage] == AppGestureMode.DOUBLE_BACK) {
+                            if (swipe && backArmedAt >= 0 &&
+                                event.eventTime - backArmedAt <= 1200
+                            ) {
+                                backArmedAt = -1
+                                target.performClick()
+                            } else if (swipe) {
+                                backArmedAt = event.eventTime
+                                c.notice("Проведите ещё раз для возврата", "Swipe again to go back")
+                            }
+                        } else if (swipe || !moved) {
                             target.performClick()
                         }
                     } else {
@@ -241,9 +282,10 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
                             GestureClassifier.pill(
                                 dx,
                                 up,
-                                event.eventTime - event.downTime,
+                                event.eventTime - startedAt,
                                 moved,
-                                threshold
+                                threshold,
+                                slowMs
                             )
                         ) {
                             PillGesture.HOME, PillGesture.TAP -> target.performClick()
@@ -270,6 +312,9 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
         }
         windows.clear()
         shownActions = 0
+        windowHost = null
+        shownPackage = null
+        backArmedAt = -1
     }
     override fun onActivityResumed(activity: Activity) {
         foreground.add(activity)

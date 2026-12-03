@@ -50,8 +50,8 @@ GitHub Actions собирает debug-варианты и запускает п�
 На ПК с ключом панели соберите исходники нужного тега по инструкции в [AGENTS.md](../AGENTS.md). Укажите versionCode из основного `update.json` этого релиза. Следующий пример для PowerShell требует Python 3.11+ и Android Build Tools 36.0.0. Файл заметок — обычный текст UTF-8. Каталог назначения должен быть пустым.
 
 ```powershell
-$version = '0.1.0.10'
-$code = 10010
+$version = '0.1.0.11'
+$code = 10011
 $toolsDir = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
 $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
 python scripts/release_meta.py --panel-flavor webview --version $version --code $code `

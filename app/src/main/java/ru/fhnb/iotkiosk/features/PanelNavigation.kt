@@ -19,7 +19,25 @@ class PanelNavigation : AccessibilityService() {
         if (boot >= 0) observation(this).edit().putInt("connectedBoot", boot).apply()
         if (userUnlocked()) NavigationBridge.install(this)
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    internal var foregroundPackage: String? = null
+        private set
+    private var observing = false
+    internal fun observePackages(enabled: Boolean) {
+        if (enabled == observing) return
+        val info = serviceInfo ?: return
+        info.eventTypes = if (enabled) AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED else 0
+        serviceInfo = info
+        observing = enabled
+        foregroundPackage = null
+    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!observing || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (foregroundPackage != pkg) {
+            foregroundPackage = pkg
+            PerimeterWindows.refresh()
+        }
+    }
     override fun onInterrupt() = Unit
     override fun onUnbind(intent: Intent?): Boolean {
         release()
@@ -61,6 +79,7 @@ class PanelNavigation : AccessibilityService() {
             GLOBAL_ACTION_POWER_DIALOG
         )
         internal fun connected(): Boolean = active.value.get() != null
+        internal fun overlayService(): PanelNavigation? = active.value.get()
         fun action(action: Int): Boolean = NavigationBridge.dispatch(action) || publicAction(action)
         internal fun publicAction(action: Int): Boolean {
             val service = active.value.get() ?: return false
