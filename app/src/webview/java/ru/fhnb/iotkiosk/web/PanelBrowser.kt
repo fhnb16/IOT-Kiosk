@@ -123,7 +123,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     fun resume(saverIntervalSec: Int? = null) {
         if (!state.setVisibility(true, saverIntervalSec)) return
         web?.apply {
-            onResume()
+            if (saverIntervalSec == null) onResume() else onPause()
             resumeTimers()
         }
         scheduleCookieFlush()
@@ -181,6 +181,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         state.view.addView(browser, 0, FrameLayout.LayoutParams(-1, -1))
         registerDom(browser)
         if (active) {
+            if (view.visibility != View.VISIBLE) browser.onPause()
             browser.resumeTimers()
             scheduleCookieFlush()
         } else {
