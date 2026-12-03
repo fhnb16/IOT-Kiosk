@@ -16,3 +16,15 @@
 | 3, 4, 21–23. Архитектура и приёмка | Kotlin, Compose, корутины, WorkManager, общий код и два flavor в модуле app, JVM-тесты и отдельные тестовые APK | Разбиение на все модули из ТЗ и перевод хранения на Room/DataStore с Hilt остаются открытыми. PSS и CPU измерены на Android 8.1 в трёх режимах. Открытая страница превышает бюджет CPU. 72-часовой soak и недельный сценарий M4 остаются открытыми |
 
 Детали аппаратного этапа приведены в [матрице устройства](DEVICE_MATRIX.md), [матрице полномочий](PRIVILEGE_MATRIX.md) и [плане измерений](PERF_REPORT.md).
+
+## Handoff: настройки и WebView, 4 декабря 2026
+
+Ранее выполненные изменения настроек находятся в `AccentScheme.kt`, `PanelUi.kt`, `LauncherHome.kt`, `ControlDrawer.kt`, `SettingsUi.kt`, `PanelState.kt`, `WebTitleFetcher.kt`, `FeatureSettings.kt`, `SaverView.kt` и `SaverPhotoPreview.kt`: новые имена закладок загружаются по HTTPS и редактируются; профили сохраняют их с обратной совместимостью; заставка показывает выбранные фото, позволяет добавлять, удалять, сортировать и выбирать позицию блоков; системный accent распространяется на Material-компоненты. См. тесты `WebTitleFetcherTest.kt` и `OptionsTest.kt`.
+
+Для текущего продолжения:
+
+- На панели владелец установил WebView Release `0.1.0.13` (`versionCode=10013`). ADB подтвердил production package, foreground `LauncherActivity` и отображение панели; авторизационные данные не менялись.
+- Проверка углов выявила светлый пиксель в углу поверх тёмной страницы. Явного скругления WebView в `PanelUi.kt`/`PanelBrowser.kt` нет; корневой Android window использует системную тему без проектного `windowBackground`.
+- В `PanelUi.kt` добавлено согласование фона decor root с активным `MaterialTheme.colorScheme.background`. Не устанавливать debug APK (`ru.fhnb.iotkiosk.debug`) на NSPanel; обновление основной установки требует того же signer и package ID.
+- Финальные проверки 4 декабря: `.\scripts\build.ps1 -Flavor both -Verify` — success (WebView и Gecko unit tests, Android Lint); `.\gradlew.bat ktlintCheck detekt --continue` — success; `.\scripts\test-browser-dom.ps1` — success (current и legacy fixtures).
+- Изменение фона собрано и прошло lint, но не установлено на панель. Следующий агент должен проверить углы в светлой, тёмной и системной темах, не меняя профиль входа или авторизацию; текущая панель остаётся на вручную установленной `0.1.0.13`.
