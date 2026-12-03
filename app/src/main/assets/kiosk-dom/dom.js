@@ -512,17 +512,14 @@
         return tied ? [] : bestRows;
     }
 
-    function updateBindings() {
+    function updateBindings(nativeSample = false) {
         clearTimeout(bindingTimer);
         if (paused || (!saverIntervalMs && document.hidden)) return;
         const configured = (config.bindings || []).slice(0, 20).filter(binding =>
             binding && binding.enabled !== false
         );
         if (!configured.length) return;
-        if (saverIntervalMs && navigator.onLine === false) {
-            bindingTimer = setTimeout(updateBindings, saverIntervalMs);
-            return;
-        }
+        if (saverIntervalMs && navigator.onLine === false) return;
         if (loginPage()) {
             if (saverIntervalMs) {
                 if (style && ruleCss) {
@@ -530,7 +527,6 @@
                     ruleCss = "";
                 }
                 undoRemovals();
-                bindingTimer = setTimeout(updateBindings, saverIntervalMs);
             }
             return;
         }
@@ -543,7 +539,7 @@
             const interval = saverIntervalMs ||
                 Math.max(10, Math.min(3600, Number(binding.refreshSec) || 60)) * 1000;
             const due = missed.get(binding.id) || 0;
-            if (now < due) {
+            if (!nativeSample && now < due) {
                 next = Math.min(next, due - now);
                 continue;
             }
@@ -568,7 +564,7 @@
             if (values.length || failures === 3) batch.push({id: binding.id, values, stale: failures >= 3});
         }
         if (batch.length) report("bindings", {bindings: batch});
-        bindingTimer = setTimeout(updateBindings, next);
+        if (!saverIntervalMs) bindingTimer = setTimeout(updateBindings, next);
     }
 
     function routeChanged() {
@@ -625,6 +621,10 @@
 
     function command(data) {
         if (!data || typeof data !== "object") return;
+        if (data.type === "sampleSensors") {
+            if (saverIntervalMs && !paused) updateBindings(true);
+            return;
+        }
         if (saverIntervalMs && data.type !== "config" && data.type !== "visibility") return;
         if (loginPage() && data.type !== "config" && data.type !== "visibility") return;
         switch (data.type) {

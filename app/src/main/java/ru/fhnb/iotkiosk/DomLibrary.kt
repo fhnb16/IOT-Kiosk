@@ -20,6 +20,13 @@ internal class DomLibrary(private val prefs: SharedPreferences) {
     }.getOrDefault(JSONObject())
     val rules get() = config.optJSONArray("rules") ?: JSONArray()
     val bindings get() = config.optJSONArray("bindings") ?: JSONArray()
+    fun hasEnabledBindings(): Boolean {
+        val list = bindings
+        return (0 until list.length()).any {
+            list.optJSONObject(it)?.optBoolean("enabled", true) ==
+                true
+        }
+    }
     companion object {
         fun validate(new: JSONObject) {
             require(new.toString().length <= 128_000)

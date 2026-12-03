@@ -19,7 +19,10 @@ import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
 
 class PanelBrowser(private val activity: Activity, private val onEvent: (String) -> Unit) {
-    private val state = BrowserState(activity, onEvent, ::navigate, { session?.stop() })
+    private val state: BrowserState =
+        BrowserState(activity, onEvent, ::navigate, { session?.stop() }) {
+            sendDomCommand(JSONObject().put("type", "sampleSensors"))
+        }
     val view: View get() = state.view
     val currentUrl: String? get() = state.currentUrl
     private var browser: GeckoView? = null

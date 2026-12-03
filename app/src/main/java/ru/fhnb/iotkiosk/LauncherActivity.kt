@@ -315,7 +315,7 @@ class LauncherActivity : ComponentActivity() {
         when {
             !active || mode == "SAFEMODE" -> engine?.pause()
 
-            interval != null && dom.bindings.length() > 0 && !needsManualLoad ->
+            interval != null && dom.hasEnabledBindings() && !needsManualLoad ->
                 browser().resume(interval)
 
             !cover && page == Page.WEB -> engine?.resume()

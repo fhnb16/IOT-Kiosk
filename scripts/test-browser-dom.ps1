@@ -135,18 +135,20 @@ window.addEventListener("load", async () => {
         const formerly = polls();
         command({type:"config", visible:true, saverIntervalSec:10, bindings:[binding],
             rules:[{id:"promo",scope,selector:"#promo",action:"hide"}]});
-        check(polls() === formerly + 1 && delayed.delay === 10000, "saver polls hidden DOM now");
+        check(polls() === formerly + 1 && delayed === null, "saver polls hidden DOM without a browser timer");
         check(getComputedStyle(promo).display !== "none", "saver skips hiding rules");
         command({type:"visibility", visible:true, saverIntervalSec:10});
         check(polls() === formerly + 1, "same saver mode does not duplicate polls");
-        clock += delayed.delay;
-        delayed.run();
-        check(polls() === formerly + 2 && delayed.delay === 10000, "saver cadence overrides binding");
+        clock += 10000;
+        command({type:"sampleSensors"});
+        check(polls() === formerly + 2 && delayed === null, "native saver pulse overrides binding cadence");
         command({type:"picker", enabled:true});
         const saverPick = new PointerEvent("pointerdown", {bubbles:true, cancelable:true});
         promo.dispatchEvent(saverPick);
         check(!saverPick.defaultPrevented, "saver does not enable picker");
         command({type:"visibility", visible:false});
+        command({type:"sampleSensors"});
+        check(polls() === formerly + 2, "late saver pulse ignored after pausing");
         check(delayed === null, "pause cancels saver poll");
         command({type:"visibility", visible:true});
         check(polls() === formerly + 2 && delayed === null, "normal mode respects hidden DOM");

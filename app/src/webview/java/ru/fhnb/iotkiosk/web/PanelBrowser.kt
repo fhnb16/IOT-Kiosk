@@ -27,7 +27,10 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 
 class PanelBrowser(private val activity: Activity, private val onEvent: (String) -> Unit) {
-    private val state = BrowserState(activity, onEvent, ::navigate, { web?.stopLoading() })
+    private val state: BrowserState =
+        BrowserState(activity, onEvent, ::navigate, { web?.stopLoading() }) {
+            sendDomCommand(JSONObject().put("type", "sampleSensors"))
+        }
     val view: View get() = state.view
     val currentUrl: String? get() = state.currentUrl
     private var web: WebView? = null

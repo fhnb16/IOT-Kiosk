@@ -23,7 +23,8 @@ internal class BrowserState(
     private val activity: Activity,
     private val onEvent: (String) -> Unit,
     private val retry: (String) -> Unit,
-    private val stop: () -> Unit
+    private val stop: () -> Unit,
+    private val sampleSensors: () -> Unit
 ) {
     val view = FrameLayout(activity).apply { keepScreenOn = true }
     val handler = Handler(Looper.getMainLooper())
@@ -159,12 +160,23 @@ internal class BrowserState(
     var active = true
         private set
     private var saverIntervalSec: Int? = null
+    private val sample = object : Runnable {
+        override fun run() {
+            val seconds = saverIntervalSec ?: return
+            if (released) return
+            sampleSensors()
+            handler.postDelayed(this, seconds * 1000L)
+        }
+    }
 
     fun setVisibility(active: Boolean, saverIntervalSec: Int? = null): Boolean {
         val interval = if (active) saverIntervalSec?.coerceIn(10, 300) else null
         if (this.active == active && this.saverIntervalSec == interval) return false
         this.active = active
         this.saverIntervalSec = interval
+        view.visibility = if (active && interval == null) View.VISIBLE else View.INVISIBLE
+        handler.removeCallbacks(sample)
+        if (interval != null) handler.postDelayed(sample, interval * 1000L)
         return true
     }
 
@@ -209,6 +221,7 @@ internal class BrowserState(
 
     fun release() {
         released = true
+        handler.removeCallbacks(sample)
         cancelWork()
         if (observingNetwork) {
             runCatching {
