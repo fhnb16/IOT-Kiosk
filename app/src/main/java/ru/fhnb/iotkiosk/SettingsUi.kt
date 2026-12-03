@@ -91,6 +91,7 @@ private data class SettingDestination(
     var quick by remember(o.shortcuts) { mutableStateOf(o.shortcuts.joinToString("\n")) }
     var ua by remember(o.customUa) { mutableStateOf(o.customUa) }
     var identity by remember(o.uaMode) { mutableStateOf(o.uaMode) }
+    var showAccentColorPicker by remember { mutableStateOf(false) }
     val destinations = listOf(
         SettingDestination(
             "web",
@@ -293,29 +294,34 @@ private data class SettingDestination(
                     o.accentMode
                 ) { a.applyOptions(o.copy(accentMode = it)) }
                 if (o.accentMode == "custom") {
-                    var hex by remember(o.accentColor) { mutableStateOf(o.accentColor) }
-                    val normalized = "#" + hex.trim().removePrefix("#").uppercase()
-                    val valid = normalized.matches(Regex("#[0-9A-F]{6}"))
-                    OutlinedTextField(
-                        hex,
-                        { hex = it.take(7) },
-                        singleLine = true,
-                        label = { Text(a.t("Цвет · #RRGGBB", "Color · #RRGGBB")) },
-                        leadingIcon = {
-                            if (valid) {
-                                androidx.compose.material3.Surface(
-                                    Modifier.size(24.dp),
-                                    shape = androidx.compose.foundation.shape.CircleShape,
-                                    color = androidx.compose.ui.graphics.Color(
-                                        android.graphics.Color.parseColor(normalized)
-                                    )
-                                ) {}
-                            }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        androidx.compose.material3.Surface(
+                            Modifier.size(36.dp),
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = androidx.compose.ui.graphics.Color(
+                                android.graphics.Color.parseColor(o.accentColor)
+                            )
+                        ) {}
+                        Text(o.accentColor, Modifier.weight(1f))
+                        OutlinedButton(onClick = { showAccentColorPicker = true }) {
+                            Text(a.t("Выбрать цвет", "Choose color"))
                         }
-                    )
-                    Button(enabled = valid && normalized != o.accentColor, onClick = {
-                        a.applyOptions(o.copy(accentColor = normalized))
-                    }) { Text(a.t("Применить цвет", "Apply color")) }
+                    }
+                    if (showAccentColorPicker) {
+                        AccentColorPickerDialog(
+                            initialColor = o.accentColor,
+                            translate = a::t,
+                            onDismiss = { showAccentColorPicker = false },
+                            onApply = { color ->
+                                a.applyOptions(o.copy(accentColor = color))
+                                showAccentColorPicker = false
+                            }
+                        )
+                    }
                 }
                 Choices(
                     a.t("Ориентация", "Orientation"),
@@ -435,7 +441,7 @@ private data class SettingDestination(
 
             "updates" -> {
                 Action(a.t("Проверить обновления", "Check for updates")) { a.checkUpdate() }
-                UpdateScheduleControls(a.release)
+                UpdateScheduleControls()
                 ru.fhnb.iotkiosk.features.WebViewUpdates(a)
                 a.release?.let { update ->
                     Action(

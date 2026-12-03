@@ -202,7 +202,9 @@ class LauncherActivity : ComponentActivity() {
             show(Page.SETTINGS)
             if (UpdateSchedule.preferences(this).getLong("code", 0) > BuildConfig.VERSION_CODE &&
                 release == null
-            ) checkUpdate()
+            ) {
+                checkUpdate()
+            }
         }
     }
     internal fun changeAutoReload(enabled: Boolean) {

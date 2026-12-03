@@ -20,7 +20,14 @@ internal object OwnerInstall {
     private const val SESSION = "session"
     private const val INTERACTIVE = "interactive"
 
-    fun submit(context: Context, apk: File, digest: String, mayCommit: () -> Boolean = { true }): Boolean {
+    fun submit(
+        context: Context,
+        apk: File,
+        digest: String,
+        mayCommit: () -> Boolean = {
+            true
+        }
+    ): Boolean {
         val policy = context.getSystemService(DevicePolicyManager::class.java)
         if (policy?.isDeviceOwnerApp(context.packageName) != true) return false
         val installer = context.packageManager.packageInstaller

@@ -2,10 +2,10 @@ package ru.fhnb.iotkiosk
 
 import android.Manifest
 import android.app.Notification
-import android.app.admin.DevicePolicyManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,8 +13,8 @@ import android.os.Build
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -112,7 +112,9 @@ internal object UpdateSchedule {
         val request = OneTimeWorkRequestBuilder<UpdateDeliveryWorker>()
             .setInitialDelay(delay(c), TimeUnit.MILLISECONDS).build()
         WorkManager.getInstance(c).enqueueUniqueWork(
-            DELIVERY, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request
+            DELIVERY,
+            if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            request
         )
     }
 
@@ -172,7 +174,6 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         }
         return Result.success()
     }
-
 }
 
 class UpdateDeliveryWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -188,8 +189,19 @@ class UpdateDeliveryWorker(context: Context, params: WorkerParameters) : Worker(
             return Result.success()
         }
         val mode = UpdateSchedule.mode(c)
-        val owner = c.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(c.packageName) == true
+        val owner =
+            c.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(c.packageName) ==
+                true
         val digest = p.getString("sha", null)
+        fun report(issue: Exception) {
+            if (current()) {
+                android.util.Log.w(
+                    "UpdateDelivery",
+                    "Scheduled install unavailable",
+                    issue
+                )
+            }
+        }
         if (mode != DeliveryMode.MANUAL && owner && p.getString("needsTap", "") != digest &&
             p.getString("submitted", "") != digest && !c.restrictedUpdateMode()
         ) {
@@ -207,24 +219,35 @@ class UpdateDeliveryWorker(context: Context, params: WorkerParameters) : Worker(
                     p.edit().putString("submitted", digest).apply()
                     return Result.success()
                 }
-            } catch (issue: Exception) {
-                if (current()) android.util.Log.w("UpdateDelivery", "Scheduled install unavailable", issue)
-                if (issue is IOException && runAttemptCount < 3 && current()) return Result.retry()
+            } catch (issue: IOException) {
+                report(issue)
+                if (runAttemptCount < 3 && current()) return Result.retry()
+            } catch (issue: IllegalArgumentException) {
+                report(issue)
+            } catch (issue: IllegalStateException) {
+                report(issue)
+            } catch (issue: SecurityException) {
+                report(issue)
             }
-        } else if (p.getString("submitted", "") == digest && p.getString("needsTap", "") != digest) {
+        } else if (p.getString("submitted", "") == digest &&
+            p.getString("needsTap", "") != digest
+        ) {
             return Result.success()
         }
         if (!current() || UpdateSchedule.mode(c) != mode) return Result.success()
         if (UpdateSchedule.delay(c) > 0) {
             UpdateSchedule.enqueue(c, replace = true)
-        } else if (p.getLong("notified", 0) != code && notifyUpdate(c, p.getString("version", "").orEmpty())) {
+        } else if (p.getLong("notified", 0) != code &&
+            notifyUpdate(c, p.getString("version", "").orEmpty())
+        ) {
             p.edit().putLong("notified", code).apply()
         }
         return Result.success()
     }
 
     private fun Context.restrictedUpdateMode() =
-        getSharedPreferences("panel", Context.MODE_PRIVATE).getString("mode", "PANEL") in setOf("KIOSK", "SAFEMODE")
+        getSharedPreferences("panel", Context.MODE_PRIVATE).getString("mode", "PANEL") in
+            setOf("KIOSK", "SAFEMODE")
 
     private fun notifyUpdate(context: Context, version: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -243,11 +266,17 @@ class UpdateDeliveryWorker(context: Context, params: WorkerParameters) : Worker(
                 NotificationManager.IMPORTANCE_LOW
             )
         )
-        if (manager.getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE) return false
+        if (manager.getNotificationChannel(channel).importance ==
+            NotificationManager.IMPORTANCE_NONE
+        ) {
+            return false
+        }
         val open = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, LauncherActivity::class.java).setAction(UpdateSchedule.OPEN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(context, LauncherActivity::class.java)
+                .setAction(UpdateSchedule.OPEN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val message = Notification.Builder(context, channel)
