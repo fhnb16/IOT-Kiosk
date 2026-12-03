@@ -15,16 +15,17 @@ import androidx.compose.ui.platform.LocalContext
     if (options.accentMode == "panel") return base
     val context = LocalContext.current
     val dark = base.surface.luminance() < .5f
+    val systemScheme = if (
+        options.accentMode == "system" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
     val seed = if (options.accentMode == "custom") {
         Color(android.graphics.Color.parseColor(options.accentColor))
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) {
-            dynamicDarkColorScheme(
-                context
-            ).primary
-        } else {
-            dynamicLightColorScheme(context).primary
-        }
+    } else if (systemScheme != null) {
+        systemScheme.primary
     } else {
         val attributes = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent))
         try {
@@ -33,17 +34,48 @@ import androidx.compose.ui.platform.LocalContext
             attributes.recycle()
         }
     }
-    return remember(base, seed) {
+    return remember(base, seed, systemScheme) {
+        if (systemScheme != null) {
+            return@remember base.copy(
+                primary = systemScheme.primary,
+                onPrimary = systemScheme.onPrimary,
+                primaryContainer = systemScheme.primaryContainer,
+                onPrimaryContainer = systemScheme.onPrimaryContainer,
+                secondary = systemScheme.secondary,
+                onSecondary = systemScheme.onSecondary,
+                secondaryContainer = systemScheme.secondaryContainer,
+                onSecondaryContainer = systemScheme.onSecondaryContainer,
+                tertiary = systemScheme.tertiary,
+                onTertiary = systemScheme.onTertiary,
+                tertiaryContainer = systemScheme.tertiaryContainer,
+                onTertiaryContainer = systemScheme.onTertiaryContainer,
+                outline = systemScheme.outline,
+                outlineVariant = systemScheme.outlineVariant,
+                surfaceTint = systemScheme.surfaceTint,
+                inversePrimary = systemScheme.inversePrimary
+            )
+        }
         val ink = if (dark) Color.White else Color.Black
         val primary = (0..10).asSequence().map { lerp(seed, ink, it / 10f) }
             .first { contrast(it, base.surface) >= 4.5f }
         val container = lerp(base.surface, seed, if (dark) .32f else .20f)
         val onPrimary = if (contrast(Color.Black, primary) >= 4.5f) Color.Black else Color.White
         val onContainer = if (contrast(Color.Black, container) >= 4.5f) Color.Black else Color.White
+        val tertiary = lerp(seed, base.tertiary, .28f)
+        val tertiaryContainer = lerp(base.surface, tertiary, if (dark) .30f else .18f)
+        val onTertiaryContainer = if (
+            contrast(Color.Black, tertiaryContainer) >= 4.5f
+        ) {
+            Color.Black
+        } else {
+            Color.White
+        }
         base.copy(
             primary = primary, onPrimary = onPrimary, primaryContainer = container,
             onPrimaryContainer = onContainer, secondary = primary, onSecondary = onPrimary,
             secondaryContainer = container, onSecondaryContainer = onContainer,
+            tertiary = tertiary, onTertiary = onPrimary,
+            tertiaryContainer = tertiaryContainer, onTertiaryContainer = onTertiaryContainer,
             surfaceTint = primary, inversePrimary = seed
         )
     }

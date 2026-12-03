@@ -228,7 +228,9 @@ internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: 
                         a.options.shortcuts.forEach { url ->
                             DestinationRow(
                                 R.drawable.ic_panel_web,
-                                android.net.Uri.parse(url).host.orEmpty(),
+                                a.options.shortcutTitles[url].orEmpty().ifBlank {
+                                    android.net.Uri.parse(url).host.orEmpty()
+                                },
                                 ""
                             ) {
                                 a.show(Page.WEB)

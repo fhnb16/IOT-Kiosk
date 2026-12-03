@@ -118,7 +118,7 @@ internal fun LauncherHome(a: LauncherActivity) {
                 key = { "shortcut:$it" },
                 span = { GridItemSpan(maxLineSpan) }
             ) { url ->
-                ShortcutRow(a, url)
+                ShortcutRow(a, url, a.options.shortcutTitles[url].orEmpty())
             }
         }
         if (tiles.isNotEmpty()) {
@@ -232,14 +232,26 @@ private fun HomeSection(title: String) {
 }
 
 @Composable
-private fun ShortcutRow(a: LauncherActivity, url: String) {
+private fun ShortcutRow(a: LauncherActivity, url: String, title: String) {
     val uri = remember(url) { Uri.parse(url) }
     val host = uri.host ?: url
     val path = uri.path.orEmpty().takeIf { it.isNotBlank() && it != "/" }
     ListItem(
-        headlineContent = { Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (path != null) {
-            { Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        headlineContent = {
+            Text(
+                title.ifBlank { host },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supportingContent = if (path != null || title.isNotBlank()) {
+            {
+                Text(
+                    if (path == null) host else path,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         } else {
             null
         },

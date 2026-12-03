@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -52,12 +57,13 @@ import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal class FeatureSettings(
     private val a: Activity,
-    private val photos: PhotoSelection,
+    private val photoSelection: PhotoSelection,
     private val tiles: () -> List<DisplayTile>,
     private val onChange: () -> Unit
 ) {
@@ -314,87 +320,236 @@ internal class FeatureSettings(
         var caption by remember { mutableStateOf(p.getString("caption", "").orEmpty()) }
         var interval by remember { mutableStateOf(p.getInt("slideSec", 30).toString()) }
         var sensorSeconds by remember { mutableStateOf(p.getInt("saverSensorSec", 10).toString()) }
-        var editing by remember { mutableStateOf(false) }
+        var photos by remember { mutableStateOf(PhotoSelection.read(a)) }
+        var styleOpen by remember { mutableStateOf(false) }
         var block by remember { mutableStateOf(SaverBlock.CLOCK) }
         var previewVersion by remember { mutableIntStateOf(0) }
-        Field(
-            tr("Обновление датчиков, с · 10–300", "Sensor refresh, seconds · 10–300"),
-            sensorSeconds,
-            { sensorSeconds = it },
-            number = true
-        )
-        Flag("hour24", tr("24-часовые часы", "24-hour clock"), true)
-        Flag(
-            "shift",
-            tr("Сдвиг текста на 2 пикселя раз в минуту", "Shift text by 2 pixels each minute"),
-            true
-        )
-        Field(tr("Подпись", "Caption"), caption, { caption = it.take(100) })
-        Field(tr("Смена фото, с • 10–3600", "Photo interval, s • 10–3600"), interval, {
-            interval = it
-        }, number = true)
-        Save {
-            val sec = interval.toIntOrNull()
-            val sensors = sensorSeconds.toIntOrNull()
-            if (sec == null || sec !in 10..3600 || sensors == null || sensors !in 10..300) {
-                invalid()
-            } else {
-                p.edit().putString("caption", caption).putInt("slideSec", sec)
-                    .putInt("saverSensorSec", sensors).apply()
-                previewVersion++
-                saved()
-            }
-        }
-        OutlinedButton(onClick = {
-            photos.pick()
-        }) { Text(tr("Выбрать до 20 фото", "Choose up to 20 photos")) }
-        TextButton(onClick = {
-            photos.clear()
-            a.notice("Обои сброшены", "Wallpaper cleared")
-        }) { Text(tr("Убрать фото", "Clear photos")) }
-        OutlinedButton(onClick = {
-            editing = !editing
-        }) { Text(tr("Редактор раскладки", "Layout editor")) }
-        if (editing) {
-            Text(tr("Перетащите блок в окне предпросмотра", "Drag a block in the preview"))
-            key(previewVersion) {
-                AndroidView(factory = {
-                    SaverView(a, tiles, {}, editing = true)
-                }, modifier = Modifier.fillMaxWidth().height(272.dp))
-            }
-            Text(
-                tr("Готовая раскладка", "Layout preset"),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                for ((key, name) in listOf(
-                    "clock" to tr("Часы", "Clock"),
-                    "weather" to tr("Часы и погода", "Clock and weather"),
-                    "rooms" to tr("Комнаты", "Rooms")
-                )) {
-                    TextButton(onClick = {
-                        SaverBlock.preset(p, key)
-                        previewVersion++
-                    }) { Text(name) }
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(tr("Фотографии", "Photos"), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    tr(
+                        "${photos.size} из 20 · порядок показа слева направо",
+                        "${photos.size} of 20 · shown from left to right"
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (photos.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        photos.forEachIndexed { index, photo ->
+                            PhotoPreview(
+                                activity = a,
+                                uri = photo,
+                                index = index,
+                                count = photos.size,
+                                translate = ::tr,
+                                onMove = { delta ->
+                                    val target = index + delta
+                                    if (target in photos.indices) {
+                                        val reordered = photos.toMutableList()
+                                        val moved = reordered.removeAt(index)
+                                        reordered.add(target, moved)
+                                        photos = reordered
+                                        photoSelection.save(photos)
+                                        previewVersion++
+                                    }
+                                },
+                                onRemove = {
+                                    photos = photos.filterIndexed { item, _ -> item != index }
+                                    photoSelection.save(photos)
+                                    previewVersion++
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        tr(
+                            "Пока нет фото. Выберите несколько изображений, чтобы они сменялись на заставке.",
+                            "No photos yet. Choose images to rotate on the screensaver."
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                OutlinedButton(
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    onClick = {
+                        photoSelection.pick { selected ->
+                            photos = selected
+                            previewVersion++
+                        }
+                    }
+                ) {
+                    Text(
+                        if (photos.isEmpty()) {
+                            tr("Добавить фотографии", "Add photos")
+                        } else {
+                            tr("Добавить ещё", "Add more")
+                        }
+                    )
                 }
             }
-            Text(
-                tr("Оформление блока", "Block appearance"),
-                style = MaterialTheme.typography.titleMedium
-            )
-            var choosing by remember { mutableStateOf(false) }
-            TextButton(onClick = { choosing = !choosing }) {
-                Text(tr(block.labelRu, block.labelEn))
-            }
-            if (choosing) {
-                for (choice in SaverBlock.values()) {
-                    OptionRow(tr(choice.labelRu, choice.labelEn), choice == block) {
-                        block = choice
-                        choosing = false
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    tr("Содержимое и интервалы", "Content and timing"),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Flag("hour24", tr("24-часовые часы", "24-hour clock"), true)
+                Flag(
+                    "shift",
+                    tr(
+                        "Сдвиг текста на 2 пикселя раз в минуту",
+                        "Shift text by 2 pixels each minute"
+                    ),
+                    true
+                )
+                Field(tr("Подпись", "Caption"), caption, { caption = it.take(100) })
+                Field(tr("Смена фото, с · 10–3600", "Photo interval, s · 10–3600"), interval, {
+                    interval = it
+                }, number = true)
+                Field(
+                    tr("Обновление датчиков, с · 10–300", "Sensor refresh, seconds · 10–300"),
+                    sensorSeconds,
+                    { sensorSeconds = it },
+                    number = true
+                )
+                Save {
+                    val sec = interval.toIntOrNull()
+                    val sensors = sensorSeconds.toIntOrNull()
+                    if (sec == null || sec !in 10..3600 || sensors == null || sensors !in 10..300) {
+                        invalid()
+                    } else {
+                        p.edit().putString("caption", caption).putInt("slideSec", sec)
+                            .putInt("saverSensorSec", sensors).apply()
+                        previewVersion++
+                        saved()
                     }
                 }
             }
-            key(block, previewVersion) { BlockOptions(block) { previewVersion++ } }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    tr("Расположение блоков", "Block layout"),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    tr(
+                        "Выберите место на сетке или перетащите блок в предпросмотре.",
+                        "Choose a grid position or drag the block in the preview."
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SaverBlock.values().forEach { choice ->
+                        FilterChip(
+                            selected = choice == block,
+                            onClick = {
+                                block = choice
+                                previewVersion++
+                            },
+                            label = { Text(tr(choice.labelRu, choice.labelEn)) }
+                        )
+                    }
+                }
+                key(previewVersion) {
+                    AndroidView(
+                        factory = {
+                            SaverView(
+                                a,
+                                tiles,
+                                {},
+                                editing = true,
+                                selectedBlock = block,
+                                onBlockSelected = { block = it }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(380.dp)
+                    )
+                }
+                PositionGrid(block) { column, row ->
+                    p.edit().putFloat(block.field("x"), column / 2f)
+                        .putFloat(block.field("y"), row / 2f).apply()
+                    previewVersion++
+                }
+                OutlinedButton(onClick = { styleOpen = !styleOpen }) {
+                    Text(
+                        if (styleOpen) {
+                            tr("Скрыть оформление", "Hide style options")
+                        } else {
+                            tr("Оформление и видимость", "Style and visibility")
+                        }
+                    )
+                }
+                if (styleOpen) {
+                    key(block, previewVersion) {
+                        BlockOptions(block) { previewVersion++ }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable private fun PositionGrid(block: SaverBlock, onPosition: (Int, Int) -> Unit) {
+        val column = (p.getFloat(block.field("x"), p.getFloat("saverX", 0.5f)) * 2)
+            .roundToInt().coerceIn(0, 2)
+        val row = (p.getFloat(block.field("y"), p.getFloat("saverY", 0.5f)) * 2)
+            .roundToInt().coerceIn(0, 2)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                tr("Положение на экране", "Screen position"),
+                style = MaterialTheme.typography.labelLarge
+            )
+            repeat(3) { y ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(3) { x ->
+                        val selected = x == column && y == row
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onPosition(x, y) },
+                            label = {
+                                Text(listOf("↖", "↑", "↗", "←", "●", "→", "↙", "↓", "↘")[y * 3 + x])
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = tr(
+                                        listOf(
+                                            "Слева сверху", "Сверху", "Справа сверху",
+                                            "Слева", "По центру", "Справа",
+                                            "Слева снизу", "Снизу", "Справа снизу"
+                                        )[y * 3 + x],
+                                        listOf(
+                                            "Top left", "Top", "Top right", "Left", "Center",
+                                            "Right", "Bottom left", "Bottom", "Bottom right"
+                                        )[
+                                            y * 3 +
+                                                x
+                                        ]
+                                    )
+                                }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -405,6 +560,7 @@ internal class FeatureSettings(
         var color by remember { mutableStateOf(style.color) }
         var opacity by remember { mutableStateOf(style.opacity.toString()) }
         var layer by remember { mutableStateOf(style.layer.toString()) }
+        var showColorPicker by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Показывать блок", "Show block"), Modifier.weight(1f))
             Switch(visible, onCheckedChange = { visible = it })
@@ -412,7 +568,18 @@ internal class FeatureSettings(
         Field(tr("Размер текста, sp • 12–96", "Text size, sp • 12–96"), size, {
             size = it
         }, number = true)
-        Field(tr("Цвет текста, #RRGGBB", "Text colour, #RRGGBB"), color, { color = it })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Surface(
+                Modifier.size(36.dp),
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = runCatching {
+                    androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(color))
+                }.getOrDefault(MaterialTheme.colorScheme.onSurface)
+            ) {}
+            OutlinedButton(onClick = { showColorPicker = true }) {
+                Text(tr("Цвет текста", "Text color"))
+            }
+        }
         Field(tr("Непрозрачность, % • 25–100", "Opacity, % • 25–100"), opacity, {
             opacity = it
         }, number = true)
@@ -433,6 +600,17 @@ internal class FeatureSettings(
                 refresh()
             }
         }) { Text(tr("Применить к блоку", "Apply to block")) }
+        if (showColorPicker) {
+            ru.fhnb.iotkiosk.AccentColorPickerDialog(
+                initialColor = color,
+                translate = ::tr,
+                onDismiss = { showColorPicker = false },
+                onApply = {
+                    color = it
+                    showColorPicker = false
+                }
+            )
+        }
     }
 
     @Composable private fun WeatherOptions() {

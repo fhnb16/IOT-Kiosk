@@ -29,7 +29,7 @@ adb -s 192.168.1.189:5555 install -r app/build/outputs/apk/webview/debug/app-web
 adb -s 192.168.1.189:5555 shell am start -n ru.fhnb.iotkiosk.debug/ru.fhnb.iotkiosk.LauncherActivity
 ```
 
-При переключении движка Android сохраняет данные приложения, если APK имеют одну подпись и совместимый versionCode. Авторизация в браузере зависит от профиля выбранного движка.
+Debug-варианты Gradle подписывает автоматически стандартным Android debug-ключом: `%USERPROFILE%\.android\debug.keystore`, alias `androiddebugkey` (Gradle создаёт его, если файла ещё нет). Это не production-ключ. У debug APK отдельный ID `ru.fhnb.iotkiosk.debug`, поэтому он устанавливается как отдельное приложение со своими данными и не обновляет `ru.fhnb.iotkiosk`. При переключении движка Android сохраняет данные приложения, если APK имеют одну подпись и совместимый versionCode. Авторизация в браузере зависит от профиля выбранного движка.
 
 ## Релиз владельца
 

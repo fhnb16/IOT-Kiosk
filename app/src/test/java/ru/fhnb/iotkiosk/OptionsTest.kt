@@ -54,6 +54,19 @@ class OptionsTest {
     }
 
     @Test
+    fun shortcutTitlesRoundTripAndLegacyDocumentsRemainValid() {
+        val saved = Options(
+            shortcuts = listOf("https://one.example", "https://two.example"),
+            shortcutTitles = mapOf("https://one.example" to "Kitchen")
+        )
+        assertEquals(saved, Options.parse(JSONObject(saved.json().toString())))
+
+        val legacy = Options().json()
+        legacy.getJSONObject("kiosk").remove("tabTitles")
+        assertEquals(emptyMap<String, String>(), Options.parse(legacy).shortcutTitles)
+    }
+
+    @Test
     fun originPreservesPortAndRejectsCredentialBearingUrl() {
         assertEquals("https://a.example", origin("HTTPS://A.EXAMPLE:443/path?q=1"))
         assertEquals("https://a.example:8443", origin("https://a.example:8443/path"))

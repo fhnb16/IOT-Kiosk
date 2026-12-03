@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -43,6 +44,7 @@ data class DisplayTile(
 )
 
 internal class PhotoSelection(private val activity: Activity) {
+    private var onSelectionChanged: ((List<String>) -> Unit)? = null
     private val photos = (activity as? ComponentActivity)?.activityResultRegistry?.register(
         "panel-saver-photos",
         ActivityResultContracts.OpenMultipleDocuments()
@@ -50,27 +52,64 @@ internal class PhotoSelection(private val activity: Activity) {
         if (selection.isEmpty()) return@register
         val resolver = activity.contentResolver
         val old = read(activity)
-        val accepted = selection.asSequence().distinct().take(20).filter { uri ->
-            runCatching {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }.isSuccess
-        }.map(Uri::toString).toList()
+        val accepted = mutableListOf<String>()
+        selection.distinct().forEach { uri ->
+            if (uri.toString() !in old && old.size + accepted.size < 20) {
+                val granted = runCatching {
+                    resolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }.isSuccess
+                if (granted) accepted += uri.toString()
+            }
+        }
+        val merged = old + accepted
         if (accepted.isEmpty()) {
             activity.notice(
                 "Провайдер не дал постоянный доступ к фото",
                 "The provider did not grant persistent access"
             )
+        } else if (merged == old) {
+            activity.notice("Эти фото уже добавлены", "These photos are already added")
         } else {
-            activity.panelPrefs.edit().putString("photos", JSONArray(accepted).toString()).apply()
-            releaseObsolete(old, accepted)
-            activity.notice("Фото добавлены", "Photos saved")
+            save(merged)
+            onSelectionChanged?.invoke(merged)
+            val skipped = selection.size - accepted.size
+            activity.notice(
+                if (skipped > 0) {
+                    "Добавлено фото: ${merged.size}. Лимит — 20."
+                } else {
+                    "Фото добавлены: ${merged.size}"
+                },
+                if (skipped > 0) {
+                    "Photos added: ${merged.size}. Maximum is 20."
+                } else {
+                    "Photos added: ${merged.size}"
+                }
+            )
         }
     }
-    fun pick() = photos?.launch(arrayOf("image/*"))
-    fun clear() {
+    fun pick(onSelected: (List<String>) -> Unit) {
+        onSelectionChanged = onSelected
+        photos?.launch(arrayOf("image/*"))
+    }
+
+    fun save(selection: List<String>) {
         val old = read(activity)
-        activity.panelPrefs.edit().remove("photos").apply()
-        releaseObsolete(old, emptyList())
+        val accepted = selection.distinct().take(20)
+        val edit = activity.panelPrefs.edit()
+        if (accepted.isEmpty()) {
+            edit.remove("photos")
+        } else {
+            edit.putString("photos", JSONArray(accepted).toString())
+        }
+        edit.apply()
+        releaseObsolete(old, accepted)
+    }
+
+    fun clear() {
+        save(emptyList())
     }
     private fun releaseObsolete(old: List<String>, keep: List<String>) {
         (old - keep.toSet()).forEach {
@@ -95,7 +134,9 @@ internal class SaverView(
     private val activity: Activity,
     private val tiles: () -> List<DisplayTile>,
     private val onTile: (DisplayTile) -> Unit,
-    private val editing: Boolean = false
+    private val editing: Boolean = false,
+    private val selectedBlock: SaverBlock? = null,
+    private val onBlockSelected: (SaverBlock) -> Unit = {}
 ) : FrameLayout(activity) {
     private val prefs = activity.panelPrefs
     private val main = Handler(Looper.getMainLooper())
@@ -152,6 +193,16 @@ internal class SaverView(
                 view.setTextColor(Color.parseColor(style.color))
                 view.textSize = style.size.toFloat()
             }
+            if (editing) {
+                view.background = GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(
+                        activity.dp(if (block == selectedBlock) 2 else 1),
+                        if (block == selectedBlock) 0xff80dbc0.toInt() else 0x80ffffff.toInt()
+                    )
+                    cornerRadius = activity.dp(8).toFloat()
+                }
+            }
             addView(view, LayoutParams(-2, -2))
             if (editing) enableDrag(block, view)
         }
@@ -168,6 +219,7 @@ internal class SaverView(
             val maxY = (height - target.height).coerceAtLeast(0)
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    onBlockSelected(block)
                     downX = e.rawX
                     downY = e.rawY
                     fromX = target.x

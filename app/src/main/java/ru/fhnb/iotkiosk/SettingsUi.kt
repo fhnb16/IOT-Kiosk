@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +38,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable internal fun Choices(
@@ -85,10 +90,23 @@ private data class SettingDestination(
     val summary: String
 )
 
+private data class ShortcutDraft(val url: String, val title: String, val fetchTitle: Boolean)
+
 @Composable internal fun SettingsScreen(a: LauncherActivity) {
     val o = a.options
     var url by remember(o.url) { mutableStateOf(o.url) }
-    var quick by remember(o.shortcuts) { mutableStateOf(o.shortcuts.joinToString("\n")) }
+    var shortcutAddress by remember { mutableStateOf("") }
+    var shortcuts by remember(o.shortcuts, o.shortcutTitles) {
+        mutableStateOf(
+            o.shortcuts.map { address ->
+                val title = o.shortcutTitles[address].orEmpty()
+                ShortcutDraft(address, title, title.isBlank())
+            }
+        )
+    }
+    var savingShortcuts by remember { mutableStateOf(false) }
+    var shortcutMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     var ua by remember(o.customUa) { mutableStateOf(o.customUa) }
     var identity by remember(o.uaMode) { mutableStateOf(o.uaMode) }
     var showAccentColorPicker by remember { mutableStateOf(false) }
@@ -206,41 +224,192 @@ private data class SettingDestination(
                     a.t("Стили и правила", "Styles and rules"),
                     a.t("Свой CSS и выбор элементов", "Custom CSS and element picker")
                 ) { a.show(Page.RULES) }
-                OutlinedTextField(url, {
-                    url = it
-                }, label = {
-                    Text(a.t("Стартовый адрес", "Start URL"))
-                }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(quick, {
-                    quick = it
-                }, label = {
-                    Text(a.t("Быстрые адреса, по одному в строке", "Quick URLs, one per line"))
-                }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    url,
+                    { url = it },
+                    label = { Text(a.t("Стартовый адрес", "Start URL")) },
+                    enabled = !savingShortcuts,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text(
                     a.t(
-                        "Адреса из этого списка получают доступ к редактору страницы",
-                        "These addresses can use the page editor"
+                        "Добавьте страницу в закладки. Название загрузится при первом сохранении и его можно изменить.",
+                        "Add pages to bookmarks. Titles are fetched on first save and can be edited."
                     ),
                     style = MaterialTheme.typography.bodySmall
                 )
-                Button(onClick = {
-                    runCatching {
-                        val links = quick.lines().filter(
-                            String::isNotBlank
-                        ).map(::httpsAddress).distinct()
-                        require(links.size <= 16)
-                        a.applyOptions(o.copy(url = httpsAddress(url), shortcuts = links))
-                        a.say(a.t("Адреса сохранены", "Addresses saved"))
-                    }
-                        .onFailure {
-                            a.say(
-                                a.t(
-                                    "Укажите HTTPS-адрес. Допускается до 16 ссылок.",
-                                    "Enter an HTTPS URL. Up to 16 shortcuts are supported."
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        shortcutAddress,
+                        { shortcutAddress = it },
+                        label = { Text(a.t("HTTPS-адрес закладки", "Bookmark HTTPS URL")) },
+                        enabled = !savingShortcuts,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        enabled = !savingShortcuts && shortcuts.size < 16,
+                        onClick = {
+                            val address = runCatching { httpsAddress(shortcutAddress) }.getOrNull()
+                            when {
+                                address == null -> shortcutMessage = a.t(
+                                    "Введите корректный HTTPS-адрес.",
+                                    "Enter a valid HTTPS URL."
                                 )
-                            )
+
+                                shortcuts.any { it.url == address } -> shortcutMessage = a.t(
+                                    "Эта ссылка уже добавлена.",
+                                    "This bookmark is already added."
+                                )
+
+                                else -> {
+                                    shortcuts = shortcuts + ShortcutDraft(address, "", true)
+                                    shortcutAddress = ""
+                                    shortcutMessage = ""
+                                }
+                            }
                         }
-                }) { Text(a.t("Сохранить адреса", "Save addresses")) }
+                    ) { Text(a.t("Добавить", "Add")) }
+                }
+                shortcuts.forEachIndexed { index, shortcut ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = shortcut.title,
+                                enabled = !savingShortcuts,
+                                onValueChange = { title ->
+                                    shortcuts = shortcuts.toMutableList().also {
+                                        it[index] = shortcut.copy(
+                                            title = title.take(120),
+                                            fetchTitle = title.isBlank()
+                                        )
+                                    }
+                                },
+                                label = { Text(a.t("Название", "Title")) },
+                                placeholder = {
+                                    Text(android.net.Uri.parse(shortcut.url).host.orEmpty())
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                shortcut.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                enabled = !savingShortcuts,
+                                onClick = {
+                                    shortcuts = shortcuts.filterIndexed { item, _ -> item != index }
+                                }
+                            ) { Text(a.t("Удалить закладку", "Remove bookmark")) }
+                        }
+                    }
+                }
+                if (shortcutMessage.isNotBlank()) {
+                    Text(
+                        shortcutMessage,
+                        color = if (savingShortcuts) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (savingShortcuts) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                Button(
+                    enabled = !savingShortcuts,
+                    onClick = {
+                        val address = runCatching { httpsAddress(url) }.getOrNull()
+                        if (address == null) {
+                            shortcutMessage = a.t(
+                                "Стартовый адрес должен быть корректным HTTPS-адресом.",
+                                "The start address must be a valid HTTPS URL."
+                            )
+                        } else {
+                            savingShortcuts = true
+                            shortcutMessage =
+                                a.t("Получаем названия страниц…", "Fetching page titles…")
+                            scope.launch {
+                                val titleErrors = mutableMapOf<String, String>()
+                                val resolved = shortcuts.map { draft ->
+                                    if (!draft.fetchTitle) {
+                                        draft
+                                    } else {
+                                        try {
+                                            val title = fetchPageTitle(draft.url)
+                                            if (title.isNullOrBlank()) {
+                                                draft
+                                            } else {
+                                                draft.copy(title = title, fetchTitle = false)
+                                            }
+                                        } catch (e: IOException) {
+                                            titleErrors[draft.url] = e.javaClass.simpleName
+                                            draft
+                                        } catch (e: IllegalArgumentException) {
+                                            titleErrors[draft.url] = e.javaClass.simpleName
+                                            draft
+                                        } catch (e: SecurityException) {
+                                            titleErrors[draft.url] = e.javaClass.simpleName
+                                            draft
+                                        }
+                                    }
+                                }
+                                val titles = resolved.filter {
+                                    !it.fetchTitle && it.title.isNotBlank()
+                                }.associate { it.url to it.title }
+                                a.applyOptions(
+                                    o.copy(
+                                        url = address,
+                                        shortcuts = resolved.map { it.url },
+                                        shortcutTitles = titles
+                                    )
+                                )
+                                shortcuts = resolved
+                                savingShortcuts = false
+                                val failed = resolved.any { it.fetchTitle }
+                                shortcutMessage = if (failed) {
+                                    val failureSummary = resolved.filter { it.fetchTitle }
+                                        .joinToString { draft ->
+                                            val host = android.net.Uri.parse(
+                                                draft.url
+                                            ).host.orEmpty()
+                                            val reason = titleErrors[draft.url]
+                                            reason?.let { "$host ($it)" } ?: host
+                                        }
+                                    val messageRu =
+                                        "Сохранено, но названия не получены: $failureSummary. " +
+                                            "Проверьте сеть или задайте их вручную."
+                                    val messageEn =
+                                        "Saved, but titles weren't fetched: $failureSummary. " +
+                                            "Check the network or enter them manually."
+                                    a.t(messageRu, messageEn)
+                                } else {
+                                    a.t("Адреса сохранены", "Bookmarks saved")
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        if (savingShortcuts) {
+                            a.t("Сохраняем…", "Saving…")
+                        } else {
+                            a.t("Сохранить адреса", "Save bookmarks")
+                        }
+                    )
+                }
                 Adjust(a.t("Размер текста страницы, %", "Page text size, %"), o.zoom, 50..200) {
                     a.applyOptions(o.copy(zoom = it))
                 }

@@ -58,6 +58,7 @@ internal data class Options(
     val scale: Int = 100,
     val brightness: Int = 70,
     val shortcuts: List<String> = emptyList(),
+    val shortcutTitles: Map<String, String> = emptyMap(),
     val gestures: Boolean = true,
     val immersive: Boolean = true,
     val uaMode: String = "android",
@@ -74,7 +75,12 @@ internal data class Options(
         .put(
             "kiosk",
             JSONObject().put("url", url).put("tabs", JSONArray(shortcuts)).put("textZoom", zoom)
-                .put("ua", uaMode).put("customUa", customUa)
+                .put(
+                    "tabTitles",
+                    JSONObject().apply {
+                        shortcutTitles.forEach { (address, title) -> put(address, title) }
+                    }
+                ).put("ua", uaMode).put("customUa", customUa)
         )
         .put("screen", JSONObject().put("brightness", brightness).put("orientation", orientation))
         .put("gestures", JSONObject().put("enabled", gestures).put("immersive", immersive))
@@ -96,6 +102,17 @@ internal data class Options(
             val nav = source.optJSONObject("gestures") ?: JSONObject()
             val tabs = kiosk.optJSONArray("tabs") ?: JSONArray()
             require(tabs.length() <= 16)
+            val shortcuts = (0 until tabs.length())
+                .map { httpsAddress(tabs.getString(it)) }.distinct()
+            val titleJson = kiosk.optJSONObject("tabTitles")
+            val shortcutTitles = shortcuts.mapNotNull { address ->
+                val title = if (titleJson == null || titleJson.isNull(address)) {
+                    null
+                } else {
+                    titleJson.optString(address).trim().take(120)
+                }
+                if (title.isNullOrBlank()) null else address to title
+            }.toMap()
             return Options(
                 httpsAddress(kiosk.getString("url")),
                 style.optString("mode", "dark").also {
@@ -108,7 +125,8 @@ internal data class Options(
                 kiosk.optInt("textZoom", 100).coerceIn(50, 200),
                 (style.optDouble("fontScale", 1.0) * 100).roundToInt().coerceIn(80, 160),
                 screen.optInt("brightness", 70).coerceIn(1, 100),
-                (0 until tabs.length()).map { httpsAddress(tabs.getString(it)) }.distinct(),
+                shortcuts,
+                shortcutTitles,
                 nav.optBoolean("enabled", true), nav.optBoolean("immersive", true),
                 kiosk.optString("ua", "android").also {
                     require(it in listOf("android", "desktop", "custom"))
