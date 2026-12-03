@@ -32,6 +32,27 @@ class UpdateSelectionTest {
             .associateWith { "https://github.com/example/server/releases/download/v1/$it" }
 
     @Test
+    fun manifestFollowsInstalledCertificate() {
+        val official = "9a".repeat(32)
+        val panel = "08".repeat(32)
+        assertEquals(
+            "update.json",
+            Updates.manifestName("9A:".repeat(31) + "9A", setOf(official), "webview")
+        )
+        assertEquals(
+            "update-$panel-webview.json",
+            Updates.manifestName(official, setOf(panel), "webview")
+        )
+        assertEquals(
+            "update-$panel-gecko.json",
+            Updates.manifestName(official, setOf(panel), "gecko")
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            Updates.manifestName(official, emptySet(), "webview")
+        }
+    }
+
+    @Test
     fun prefersDeviceAbiOrderWithinInstalledFlavor() {
         val offered =
             manifest(

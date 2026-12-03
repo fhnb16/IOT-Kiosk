@@ -154,6 +154,22 @@ window.addEventListener("load", async () => {
         window.setTimeout = previousSetTimeout;
         window.clearTimeout = previousClearTimeout;
         delete document.hidden;
+        Object.assign(fixtureLocation, {hostname:"yandex.ru", pathname:"/iot", href:"https://yandex.ru/iot"});
+        const oldBinding = {id:"old-rooms", urlPattern:"https://yandex.ru/iot/*",
+            container:"#missing > div:nth-of-type(3)", item:":scope > div",
+            label:":scope > div:nth-of-type(1)", value:":scope > div:nth-of-type(2)"};
+        const readLegacy = id => {
+            const start = messages.length;
+            command({type:"config", visible:true, saverIntervalSec:10, bindings:[{...oldBinding,id}]});
+            return messages.slice(start).find(entry => entry.type === "bindings")?.bindings[0].values || [];
+        };
+        check(readLegacy("moved")[0]?.label === "Kitchen", "recover rooms on dashboard root");
+        document.querySelector("#rooms strong").textContent = "24.1 °C";
+        check(readLegacy("updated")[0]?.value === "24.1 °C", "read new sensor value");
+        const secondTable = document.querySelector("#rooms").cloneNode(true);
+        secondTable.removeAttribute("id");
+        document.querySelector("#surface").appendChild(secondTable);
+        check(readLegacy("ambiguous").length === 0, "avoid ambiguous room lists");
         result.textContent = "PASS";
     } catch (error) {
         result.textContent = "FAIL " + error.message;

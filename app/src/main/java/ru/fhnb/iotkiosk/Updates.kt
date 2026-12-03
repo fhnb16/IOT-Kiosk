@@ -84,6 +84,20 @@ internal object Updates {
         )
     }
 
+    internal fun manifestName(
+        primarySigner: String,
+        installed: Set<String>,
+        flavor: String
+    ): String {
+        val signer = requireNotNull(installed.singleOrNull()) { "Expected one installed signer" }
+        require(hashPattern.matches(signer))
+        return if (primarySigner.replace(":", "").equals(signer, ignoreCase = true)) {
+            "update.json"
+        } else {
+            "update-$signer-$flavor.json"
+        }
+    }
+
     @Synchronized
     fun check(context: Context, schedule: Boolean = true): Release? {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -101,13 +115,45 @@ internal object Updates {
             .associate { it.getString("name") to it.getString("browser_download_url") }
         val root = "https://github.com/$repository/releases/download/$tag/"
         require(links.getValue("update.json") == root + "update.json")
-        val meta = UpdateHttp.json(dir, "manifest", links.getValue("update.json"))
+        val primary = UpdateHttp.json(dir, "manifest", links.getValue("update.json"))
+        require(primary.getInt("schema") == 1 && primary.getString("channel") == "stable")
+        require(tag == "v${primary.getString("versionName")}")
+        val code = primary.getLong("versionCode")
+        require(code in 1..Int.MAX_VALUE.toLong())
+        if (code <= BuildConfig.VERSION_CODE) {
+            if (schedule) UpdateSchedule.discovered(context, null)
+            return null
+        }
+        val installed = installedSigners(context)
+        val name = manifestName(primary.getString("signerSha256"), installed, BuildConfig.FLAVOR)
+        if (name !in links) {
+            if (schedule) UpdateSchedule.discovered(context, null)
+            throw IllegalStateException(
+                context.words(
+                    "В релизе $tag нет APK с подписью этой установки. Нужен $name.",
+                    "Release $tag has no APK signed for this installation. It needs $name."
+                )
+            )
+        }
+        require(links.getValue(name) == root + name)
+        val meta = if (name ==
+            "update.json"
+        ) {
+            primary
+        } else {
+            UpdateHttp.json(dir, "panel", root + name)
+        }
         require(meta.getInt("minSdk") <= Build.VERSION.SDK_INT) {
             context.words("Требуется более новый Android", "Requires a newer Android version")
         }
         val release = select(meta, BuildConfig.FLAVOR, Build.SUPPORTED_ABIS.toList(), links)
+        require(installed == setOf(release.signer)) { signatureMessage(context) }
+        require(
+            release.code == primary.getLong("versionCode") &&
+                release.name == primary.getString("versionName")
+        )
         require(tag == "v${release.name}" && release.asset.link == root + release.asset.file)
-        return release.takeIf { it.code > BuildConfig.VERSION_CODE }.also {
+        return release.also {
             if (schedule) UpdateSchedule.discovered(context, it)
         }
     }

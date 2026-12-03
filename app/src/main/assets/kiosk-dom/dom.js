@@ -159,6 +159,7 @@
     function scopeMatches(pattern) {
         if (typeof pattern !== "string" || !pattern.startsWith("https://") || pattern.length > 400) return false;
         const url = location.href.split("#")[0];
+        if (pattern.endsWith("/*") && url.split("?")[0] === pattern.slice(0, -2)) return true;
         const parts = pattern.split("*");
         if (parts.length === 1) return pattern === url;
         const first = parts.shift();
@@ -439,7 +440,9 @@
                     return ":scope > " + cssEscape(field.localName) + ":nth-of-type(" + (siblings.indexOf(field) + 1) + ")";
                 };
                 bindingSuggestion = {
-                    container: structuralSelector(node), item: ":scope > " + cssEscape(firstCard.localName),
+                    container: (selectors(node).find(candidate => candidate.count === 1) ||
+                        {selector: structuralSelector(node)}).selector,
+                    item: ":scope > " + cssEscape(firstCard.localName),
                     label: childSelector(label), value: childSelector(value)
                 };
             }
@@ -452,6 +455,61 @@
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.type === "pointerdown" || event.detail === 0) choose(event.target);
+    }
+
+    const recoveredRooms = new Map();
+    const roomMetric = /[+−-]?\d+(?:[.,]\d+)?\s*(?:°(?:\s*[CСF])?|℃|℉|%|мм\s*рт\.?\s*ст\.?|mmHg|hPa|ppm|лк)/gi;
+
+    function roomReadings(container, maximum) {
+        if (!container || !container.isConnected || container.children.length < 2 ||
+            container.children.length > 40) return [];
+        const rows = [];
+        for (const child of container.children) {
+            if (child.children.length < 2 || child.children.length > 8) continue;
+            const label = textOf(child.firstElementChild, 80);
+            const raw = Array.from(child.children).slice(1).map(node => textOf(node, 120)).join(" ").trim();
+            if (!label || !raw || label.length > 64 || raw.replace(roomMetric, "").replace(/[\s·|,;/]+/g, "")) continue;
+            rows.push({label, value: raw, unit: "", ts: Math.floor(Date.now() / 1000)});
+        }
+        return rows.length >= 2 && new Set(rows.map(row => row.label)).size === rows.length
+            ? rows.slice(0, maximum) : [];
+    }
+
+    // Older pickers stored only a path of sibling indices. Recover an unambiguous room table
+    // on the same dashboard after Yandex inserts, removes or moves a wrapper.
+    function recoverRoomBinding(binding, maximum, now) {
+        const url = new URL(location.href);
+        if (!document.body || typeof binding.container !== "string" ||
+            !(url.origin === "https://yandex.ru" && /^\/iot(?:\/|$)/.test(url.pathname)) ||
+            !binding.container.includes(":nth-of-type(") || binding.item !== ":scope > div") return [];
+        const previous = recoveredRooms.get(binding.id);
+        if (previous && previous.route === url.pathname) {
+            const rows = roomReadings(previous.node, maximum);
+            if (rows.length || now < previous.retryAt) return rows;
+        }
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const visited = new Set();
+        let best = null, bestRows = [], tied = false;
+        for (let count = 0, text; count < 3000 && (text = walker.nextNode()); count++) {
+            if (!/[°℃℉%]/.test(text.nodeValue) || !text.parentElement ||
+                text.parentElement.closest("script,style,textarea,input,form,[contenteditable=true]")) continue;
+            let node = text.parentElement;
+            for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
+                if (visited.has(node)) continue;
+                visited.add(node);
+                const rows = roomReadings(node, maximum);
+                if (rows.length > bestRows.length) {
+                    best = node;
+                    bestRows = rows;
+                    tied = false;
+                } else if (rows.length && rows.length === bestRows.length) {
+                    tied = true;
+                }
+            }
+        }
+        if (recoveredRooms.size >= 20) recoveredRooms.clear();
+        recoveredRooms.set(binding.id, {node: tied ? null : best, route: url.pathname, retryAt: now + 10000});
+        return tied ? [] : bestRows;
     }
 
     function updateBindings() {
@@ -504,6 +562,7 @@
                 values.push({label, value: number ? number[0].replace(",", ".") : raw,
                     unit: number ? raw.slice(number.index + number[0].length).trim() : "", ts: Math.floor(now / 1000)});
             }
+            if (!values.length) values.push(...recoverRoomBinding(binding, maximum, now));
             const failures = values.length ? 0 : (stale.get(binding.id) || 0) + 1;
             stale.set(binding.id, failures);
             if (values.length || failures === 3) batch.push({id: binding.id, values, stale: failures >= 3});

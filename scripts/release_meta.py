@@ -28,7 +28,7 @@ def collect(args):
     assets = []
     signers = set()
     files = []
-    for flavor in FLAVORS:
+    for flavor in ([args.panel_flavor] if args.panel_flavor else FLAVORS):
         folder = args.outputs / "apk" / flavor / "release"
         metadata = json.loads((folder / "output-metadata.json").read_text(encoding="utf-8"))
         if metadata["applicationId"] != "ru.fhnb.iotkiosk":
@@ -36,6 +36,8 @@ def collect(args):
         seen = set()
         for item in metadata["elements"]:
             abi = next((f["value"] for f in item["filters"] if f["filterType"] == "ABI"), "universal")
+            if args.panel_flavor and abi != "universal":
+                continue
             if abi not in ABIS or abi in seen:
                 raise ValueError(f"Unexpected APK filter in {folder}: {abi}")
             seen.add(abi)
@@ -62,12 +64,15 @@ def collect(args):
                     raise ValueError(f"Gecko engine architecture mismatch on {apk}: {native}")
             if flavor == "webview" and apk.stat().st_size > 25 * 1024 * 1024:
                 raise ValueError(f"WebView APK exceeds 25 MiB: {apk}")
-            name = f"IOTKiosk-{flavor}-{abi}-{args.version}.apk"
+            prefix = f"IOTKiosk-{matches[0].lower()}" if args.panel_flavor else "IOTKiosk"
+            name = f"{prefix}-{flavor}-{abi}-{args.version}.apk"
             files.append((apk, name))
             assets.append(dict(flavor=flavor, abi=abi, file=name, size=apk.stat().st_size, sha256=sha256(apk)))
-        if seen != ABIS:
-            raise ValueError(f"Missing APKs for {flavor}: {ABIS - seen}")
-        files.append((args.outputs / "mapping" / f"{flavor}Release" / "mapping.txt", f"mapping-{flavor}.txt"))
+        required = {"universal"} if args.panel_flavor else ABIS
+        if seen != required:
+            raise ValueError(f"Missing APKs for {flavor}: {required - seen}")
+        if not args.panel_flavor:
+            files.append((args.outputs / "mapping" / f"{flavor}Release" / "mapping.txt", f"mapping-{flavor}.txt"))
     if len(signers) != 1:
         raise ValueError("The APKs have different signing certificates")
     args.destination.mkdir(parents=True, exist_ok=True)
@@ -79,8 +84,11 @@ def collect(args):
                     minSdk=26, publishedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     signerSha256=signers.pop(), changelog=args.notes.read_text(encoding="utf-8"),
                     assets=assets)
-    (args.destination / "update.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+    manifest_name = f"update-{manifest['signerSha256']}-{args.panel_flavor}.json" if args.panel_flavor else "update.json"
+    (args.destination / manifest_name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                                   encoding="utf-8")
+    if args.panel_flavor:
+        return
     sums = "".join(f"{sha256(path)}  {path.name}\n" for path in sorted(args.destination.iterdir()))
     (args.destination / "checksums.txt").write_text(sums, encoding="utf-8")
 
@@ -93,5 +101,7 @@ if __name__ == "__main__":
     parser.add_argument("--aapt", type=Path, required=True)
     parser.add_argument("--notes", type=Path, required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--panel-flavor", choices=FLAVORS,
+                        help="Package a separately signed universal APK and its companion manifest for an existing release")
     parser.add_argument("--code", type=int, required=True)
     collect(parser.parse_args())

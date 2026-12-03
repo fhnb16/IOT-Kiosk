@@ -44,3 +44,19 @@ bash gradlew :app:assembleRelease -PversionName=0.1.0.42 -PversionCode=10042
 GitHub Actions собирает debug-варианты и запускает проверки на push и pull request. Push владельца в `master` после успешных проверок собирает release APK с versionCode `10000 + run_number`. Если настроены все секреты `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` и `KEY_PASSWORD`, APK подписываются, проверяются и публикуются как стабильный релиз `v<base>.<run_number>`; для публикации также нужно разрешение Actions на запись релизов. Если все секреты отсутствуют, APK и карты R8 публикуются как GitHub prerelease `v<base>.<run_number>-unsigned`. Такой unsigned APK нельзя установить или использовать для обновления Android-приложения; prerelease не заменяет стабильный релиз и не попадает в канал автообновлений. Частично настроенный набор секретов завершает job ошибкой. Для физической проверки debug-артефакты скачиваются из соответствующего запуска Actions.
 
 Перед публикацией стабильного релиза `scripts/release_meta.py` вызывает `apksigner verify --print-certs` и `aapt dump badging` для каждого APK. Скрипт проверяет ID, minSdk, версию, флаг отладки, сертификат, три ABI и universal для обоих вариантов, библиотеки Gecko и ограничение 25 МиБ для WebView. В стабильный релиз входят восемь APK, две карты R8, контрольные суммы и `update.json`; unsigned prerelease содержит APK и карты R8 без манифеста обновления.
+
+## Обновления панели с локальной подписью
+
+На ПК с ключом панели соберите исходники нужного тега по инструкции в [AGENTS.md](../AGENTS.md). Укажите versionCode из основного `update.json` этого релиза. Следующий пример для PowerShell требует Python 3.11+ и Android Build Tools 36.0.0. Файл заметок — обычный текст UTF-8. Каталог назначения должен быть пустым.
+
+```powershell
+$version = '0.1.0.10'
+$code = 10010
+$toolsDir = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
+$env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
+python scripts/release_meta.py --panel-flavor webview --version $version --code $code `
+    --apksigner "$toolsDir\apksigner.bat" --aapt "$toolsDir\aapt.exe" `
+    --notes build/local-notes.txt --destination "build/panel-release-assets/v$version"
+```
+
+В разделе Releases откройте редактирование того же тега. Прикрепите созданный universal APK, затем `update-<sha256 сертификата>-webview.json` с исходными именами. Сохраните изменения. Обычные установки продолжат получать APK из основного `update.json` CI. Если в более новом релизе отсутствует совместимый APK, панель показывает причину при проверке обновлений.

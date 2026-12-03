@@ -606,6 +606,8 @@ class LauncherActivity : ComponentActivity() {
         }
         lastUpdateCheck = now
         io {
+            release = null
+            verified = null
             release = withContext(Dispatchers.IO) { Updates.check(this@LauncherActivity) }
             if (release == null) say(t("Установлена актуальная версия", "Already up to date"))
         }
