@@ -52,6 +52,7 @@ class PanelDisplay(
     private var brightnessPlan: BrightnessPlan? = null
     private var shiftContent = false
     private var shifted: View? = null
+    private var unshiftedLayout: FrameLayout.LayoutParams? = null
     private var sleep = false
     private var resumed = false
     private var editing = false
@@ -185,7 +186,21 @@ class PanelDisplay(
             if (shiftContent) {
                 val stamp = System.currentTimeMillis()
                 host.getChildAt(0)?.let {
-                    shifted = it
+                    if (shifted !== it) {
+                        clearShift()
+                        val initial = it.layoutParams as FrameLayout.LayoutParams
+                        unshiftedLayout = initial
+                        // Keep two physical pixels of content outside each edge for the burn-in shift.
+                        it.layoutParams = FrameLayout.LayoutParams(initial).apply {
+                            setMargins(
+                                leftMargin - 2,
+                                topMargin - 2,
+                                rightMargin - 2,
+                                bottomMargin - 2
+                            )
+                        }
+                        shifted = it
+                    }
                     when ((stamp / 60_000L % 4).toInt()) {
                         0 -> {
                             it.translationX = 2f
@@ -233,8 +248,10 @@ class PanelDisplay(
         shifted?.let {
             it.translationX = 0f
             it.translationY = 0f
+            unshiftedLayout?.let { original -> it.layoutParams = original }
         }
         shifted = null
+        unshiftedLayout = null
     }
 
     fun pause() {

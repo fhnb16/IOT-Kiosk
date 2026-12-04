@@ -28,3 +28,7 @@
 - В `PanelUi.kt` добавлено согласование фона decor root с активным `MaterialTheme.colorScheme.background`. Не устанавливать debug APK (`ru.fhnb.iotkiosk.debug`) на NSPanel; обновление основной установки требует того же signer и package ID.
 - Финальные проверки 4 декабря: `.\scripts\build.ps1 -Flavor both -Verify` — success (WebView и Gecko unit tests, Android Lint); `.\gradlew.bat ktlintCheck detekt --continue` — success; `.\scripts\test-browser-dom.ps1` — success (current и legacy fixtures).
 - Изменение фона собрано и прошло lint, но не установлено на панель. Следующий агент должен проверить углы в светлой, тёмной и системной темах, не меняя профиль входа или авторизацию; текущая панель остаётся на вручную установленной `0.1.0.13`.
+
+### Исправление поверх тега v0.1.0.16
+
+У верхнего блока сайта `.home-household-layout-iot__body` задан радиус `2rem 2rem 0 0`. Через углы виден фон заголовка Яндекс.Дома, который меняет прозрачность. Оба движка теперь убирают только два верхних радиуса у этого блока на странице Яндекс.Дома. Фон берётся из темы самого сайта. Правка Android decor из `43cb45f` сохранена. При включённой защите от выгорания у содержимого есть запас в два физических пикселя по каждой стороне на время сдвига. [Стили Яндекс.Дома](https://pudya.yastatic.net/s3/pudya/app/v1.299.0-768c155765eb5a1ae5596863b4ea2a801421f5ec/main@iot-app.css)

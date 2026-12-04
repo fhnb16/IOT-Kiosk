@@ -157,6 +157,29 @@ window.addEventListener("load", async () => {
         window.clearTimeout = previousClearTimeout;
         delete document.hidden;
         Object.assign(fixtureLocation, {hostname:"yandex.ru", pathname:"/iot", href:"https://yandex.ru/iot"});
+        const header = document.createElement("section");
+        header.style.cssText = "position:fixed;inset:0 auto auto 0;width:180px;height:80px;z-index:9999";
+        const surface = header.appendChild(document.createElement("div"));
+        surface.className = "home-household-layout-iot__body";
+        surface.style.cssText = "height:100%;border-radius:2rem 2rem 0 0;background:#20212a";
+        const card = surface.appendChild(document.createElement("button"));
+        card.style.cssText = "position:absolute;left:45px;top:15px;border-radius:20px";
+        document.body.appendChild(header);
+        command({type:"config", bindings:[], visible:true});
+        for (const theme of ["rgb(30, 32, 41)", "rgb(247, 248, 249)"]) {
+            surface.style.backgroundColor = theme;
+            for (const backdrop of ["black", "white"]) {
+                header.style.backgroundColor = backdrop;
+                check(document.elementFromPoint(1,1) === surface && document.elementFromPoint(178,1) === surface &&
+                    getComputedStyle(surface).backgroundColor === theme, "dashboard paints both corners with its theme");
+            }
+        }
+        check(getComputedStyle(card).borderTopLeftRadius === "20px", "card radius preserved");
+        Object.assign(fixtureLocation, {pathname:"/outside", href:"https://yandex.ru/outside"});
+        command({type:"config", bindings:[], visible:true});
+        check(document.elementFromPoint(1,1) === header, "other Yandex pages retain original shape");
+        header.remove();
+        Object.assign(fixtureLocation, {pathname:"/iot", href:"https://yandex.ru/iot"});
         const oldBinding = {id:"old-rooms", urlPattern:"https://yandex.ru/iot/*",
             container:"#missing > div:nth-of-type(3)", item:":scope > div",
             label:":scope > div:nth-of-type(1)", value:":scope > div:nth-of-type(2)"};

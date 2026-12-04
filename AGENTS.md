@@ -51,7 +51,7 @@ IOT Kiosk — домашний экран и веб-панель для SONOFF N
 
 ## Как подписать обновление для установленной панели
 
-На панели проверена WebView Universal `0.1.0.12`, `versionCode=10012`, с опросом датчиков из скрытого WebView и паузой анимаций страницы на заставке. Агент собрал **`:app:assembleWebviewRelease` для `ru.fhnb.iotkiosk`** и подписал сборку локальным ключом разработчика. Для релиза отдельно подготовлен APK из чистого тега `v0.1.0.11` в `build/panel-release-assets/v0.1.0.11`. Android сверяет сертификат приложения при каждом обновлении поверх пользовательских данных.
+На панели установлена WebView Universal `0.1.0.16`, `versionCode=10016`, собранная из `43cb45f` с исправлением углов Яндекс.Дома и запаса по краям при сдвиге экрана. Агент собрал **`:app:assembleWebviewRelease` для `ru.fhnb.iotkiosk`** и подписал сборку локальным ключом разработчика. Для релиза отдельно подготовлен APK из чистого тега `v0.1.0.11` в `build/panel-release-assets/v0.1.0.11`. Android сверяет сертификат приложения при каждом обновлении поверх пользовательских данных.
 
 | Назначение | Хранилище и alias на этой машине | SHA-256 сертификата подписанта |
 |---|---|---|
@@ -63,11 +63,11 @@ IOT Kiosk — домашний экран и веб-панель для SONOFF N
 
 Если в изолированной среде агента `password.dpapi` существует, но `ConvertTo-SecureString` выдаёт `CryptographicException`, запросите выполнение команды подписи с доступом к Windows-профилю владельца. Такая ошибка воспроизвелась в песочнице на этом ПК. В контексте владельца тот же файл открылся, и `keytool` подтвердил alias и отпечаток из таблицы.
 
-**1. Собрать APK.** В PowerShell из корня проекта укажите код целевой версии явно. Ниже воспроизводится выпуск `0.1.0.11`. Для новой версии подставьте соответствующий `versionCode` не ниже установленного. Скрипт формирует имя версии как `0.1.0.<Code минус 10000>` и выбирает JBR Android Studio и Android SDK из стандартных каталогов.
+**1. Собрать APK.** В PowerShell из корня проекта укажите код целевой версии явно. Ниже указан код версии `0.1.0.16`. Для новой версии подставьте соответствующий `versionCode` не ниже установленного. Скрипт формирует имя версии как `0.1.0.<Code минус 10000>` и выбирает JBR Android Studio и Android SDK из стандартных каталогов.
 
 ```powershell
 Set-Location 'D:\Git\IOTKiosk'
-$code = 10011
+$code = 10016
 powershell.exe -File .\build\local-signing\run.ps1 -Code $code -Log "build\panel-release-$code.txt"
 if ($LASTEXITCODE -ne 0) { throw 'Сборка WebView Release завершилась ошибкой' }
 $apk = (Resolve-Path '.\app\build\outputs\apk\webview\release\app-webview-universal-release.apk').Path
@@ -76,7 +76,7 @@ $apk = (Resolve-Path '.\app\build\outputs\apk\webview\release\app-webview-univer
 Для нового checkout, где отсутствует только `run.ps1`, ту же подпись можно воспроизвести следующим блоком. Запустите его в отдельном PowerShell из корня проекта с восстановленными файлами ключа и DPAPI. Значение `$code` выбирается по тому же правилу.
 
 ```powershell
-$code = 10011
+$code = 10016
 $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:KEYSTORE_FILE = (Resolve-Path '.\build\local-signing\development-only.p12').Path

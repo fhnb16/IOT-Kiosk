@@ -269,6 +269,12 @@
         if (config.showHidden) sheet.splice(0, sheet.length, ...sheet.map(css =>
             css.slice(0, css.indexOf("{")) + "{outline:2px dashed orange!important}"
         ));
+        // The dashboard draws an animated header behind the rounded household surface.
+        // Let that surface paint its own theme color right into the kiosk's top corners.
+        if (!authentication && (styleOrigin() === "https://iot.yandex.ru" ||
+            (styleOrigin() === "https://yandex.ru" && /^\/iot(?:\/|$)/.test(location.pathname)))) {
+            sheet.push(".home-household-layout-iot__body{border-top-left-radius:0!important;border-top-right-radius:0!important}");
+        }
         const custom = styleAvailable ? pageStyle() : "";
         if (custom && custom !== blockedStyle && config.enabled !== false) {
             if (custom !== styleSource) {
