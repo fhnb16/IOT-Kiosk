@@ -641,6 +641,16 @@ class LauncherActivity : ComponentActivity() {
 
     internal fun lanAvailable(): Boolean = active && mode !in setOf("KIOSK", "SAFEMODE")
 
+    internal suspend fun captureLanPreview(): android.graphics.Bitmap? {
+        fun visible() = lanAvailable() && page == Page.WEB && !cover && !drawer && prompt.isEmpty()
+        if (!visible()) return null
+        val source = engine ?: return null
+        val frame = source.capturePreview() ?: return null
+        if (visible() && engine === source) return frame
+        frame.recycle()
+        return null
+    }
+
     internal fun applyLanProfile(incoming: LanController.Profile) {
         val json = incoming.options.json()
         incoming.dom?.let { json.put("dom", it) }

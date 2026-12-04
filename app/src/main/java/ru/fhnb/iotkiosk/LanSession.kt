@@ -31,6 +31,7 @@ internal class LanSession(private val context: Context, private val controller: 
 
     @Volatile private var expiresAt = 0L
     private var nextAction = 0L
+    private var nextPreview = 0L
     private val random = SecureRandom()
     private val pin = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000))
     private val secret = Base64.encodeToString(
@@ -209,7 +210,7 @@ internal class LanSession(private val context: Context, private val controller: 
                     if (page) "text/html" else "application/javascript"
                 )
             }
-            if (path !in setOf("/login", "/config", "/action")) {
+            if (path !in setOf("/login", "/config", "/action", "/preview")) {
                 throw LanError("404 Not Found", "not_found")
             }
             fun body(max: Int): JSONObject {
@@ -252,6 +253,12 @@ internal class LanSession(private val context: Context, private val controller: 
                 throw LanError("401 Unauthorized", "session_closed")
             }
             val result = when {
+                method == "GET" && path == "/preview" -> {
+                    if (clock < nextPreview) throw LanError("429 Too Many Requests", "preview_rate")
+                    nextPreview = clock + 2_000
+                    return respond("200 OK", controller.preview(::valid), "image/jpeg")
+                }
+
                 method == "GET" && path == "/config" -> controller.snapshot(::valid)
 
                 method == "PUT" && path == "/config" -> controller.save(body(512 * 1024), ::valid)

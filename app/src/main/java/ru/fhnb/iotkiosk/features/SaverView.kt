@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.toArgb
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import ru.fhnb.iotkiosk.savedPanelColors
 
 data class DisplayTile(
     val name: String,
@@ -198,7 +200,13 @@ internal class SaverView(
                     setColor(Color.TRANSPARENT)
                     setStroke(
                         activity.dp(if (block == selectedBlock) 2 else 1),
-                        if (block == selectedBlock) 0xff80dbc0.toInt() else 0x80ffffff.toInt()
+                        if (block ==
+                            selectedBlock
+                        ) {
+                            activity.savedPanelColors().primary.toArgb()
+                        } else {
+                            0x80ffffff.toInt()
+                        }
                     )
                     cornerRadius = activity.dp(8).toFloat()
                 }

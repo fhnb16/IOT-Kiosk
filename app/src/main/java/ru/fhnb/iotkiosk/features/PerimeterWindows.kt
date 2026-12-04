@@ -23,9 +23,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.ui.graphics.toArgb
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import ru.fhnb.iotkiosk.savedPanelColors
 
 /** Optional edge windows for user-triggered navigation outside IOT Kiosk. */
 internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
@@ -47,7 +49,7 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
             remove()
             refresh()
         }
-        if (key in GestureZones.keys) {
+        if (key == "config" || key in GestureZones.keys) {
             main.removeCallbacks(resize)
             main.post(resize)
         }
@@ -175,7 +177,7 @@ internal object PerimeterWindows : Application.ActivityLifecycleCallbacks {
         val cue = GestureCue(c, compact = true)
         val stripe = View(c).apply {
             background = GradientDrawable().apply {
-                setColor(0xa6c2cfc8.toInt())
+                setColor(c.savedPanelColors().primary.copy(alpha = .65f).toArgb())
                 cornerRadius = c.dp(4).toFloat()
             }
         }

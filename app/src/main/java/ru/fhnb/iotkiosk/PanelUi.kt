@@ -8,7 +8,6 @@ import android.widget.TextClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +70,7 @@ import org.json.JSONObject
 import ru.fhnb.iotkiosk.features.PanelControls
 import ru.fhnb.iotkiosk.features.PanelSplit
 
-private val night =
+internal val night =
     darkColorScheme(
         primary = Color(0xff9ee4c7), onPrimary = Color(0xff123c30), background = Color(0xff161918),
         secondaryContainer = Color(0xff303733), onSecondaryContainer = Color(0xffe6ece8),
@@ -88,7 +89,7 @@ private val night =
         outlineVariant = Color(0xff424e45),
         onSurface = Color(0xffedf1ee), onSurfaceVariant = Color(0xffb7bfba)
     )
-private val day = lightColorScheme(
+internal val day = lightColorScheme(
     primary = Color(0xff16664e),
     background = Color(0xffeff2ef),
     secondaryContainer = Color(0xffdce4df),
@@ -104,13 +105,17 @@ private val day = lightColorScheme(
 )
 
 @Composable internal fun PanelTheme(options: Options, content: @Composable () -> Unit) {
-    val palette = when (options.theme) {
-        "light" -> day
-        "system" -> if (isSystemInDarkTheme()) night else day
-        "amoled" -> night.copy(background = Color.Black, surface = Color.Black)
-        else -> night
-    }
-    val colorScheme = accentScheme(palette, options)
+    val context = LocalContext.current
+    val colorScheme =
+        remember(
+            context,
+            LocalConfiguration.current,
+            options.theme,
+            options.accentMode,
+            options.accentColor
+        ) {
+            panelColorScheme(context, options)
+        }
     val rootView = LocalView.current.rootView
     SideEffect {
         rootView.setBackgroundColor(colorScheme.background.toArgb())
@@ -265,7 +270,7 @@ private val day = lightColorScheme(
 @Composable internal fun Section(name: String) {
     Text(
         name,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 16.dp)
     )
@@ -275,7 +280,8 @@ private val day = lightColorScheme(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.primary,
         shape = RoundedCornerShape(8.dp)
     ) {
         Box(

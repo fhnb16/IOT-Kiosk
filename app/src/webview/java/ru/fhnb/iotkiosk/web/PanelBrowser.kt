@@ -71,6 +71,26 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         state.currentUrl?.let(::load)
     }
 
+    suspend fun capturePreview(): android.graphics.Bitmap? {
+        val source = web ?: return null
+        if (!state.canCapturePreview() || fullscreen != null ||
+            source.url != state.currentUrl
+        ) {
+            return null
+        }
+        val (w, h) = previewSize(source.width, source.height) ?: return null
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            w,
+            h,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.scale(w.toFloat() / source.width, h.toFloat() / source.height)
+        canvas.translate(-source.scrollX.toFloat(), -source.scrollY.toFloat())
+        source.draw(canvas)
+        return bitmap
+    }
+
     fun back(): Boolean {
         if (fullscreen != null) {
             exitFullscreen()

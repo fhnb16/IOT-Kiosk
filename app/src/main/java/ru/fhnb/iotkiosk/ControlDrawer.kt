@@ -62,7 +62,11 @@ internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: 
         supportingContent = if (summary.isEmpty()) null else ({ Text(summary, maxLines = 2) }),
         leadingContent = { PanelIcon(icon) },
         trailingContent = { PanelIcon(R.drawable.ic_panel_next) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            leadingIconColor = MaterialTheme.colorScheme.primary,
+            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     )
 }

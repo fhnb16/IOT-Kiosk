@@ -219,6 +219,9 @@ internal class BrowserState(
             parsed.pathSegments.any { it.lowercase(Locale.ROOT) in loginPaths }
     }
 
+    fun canCapturePreview() = active && !released && !loading && !failed &&
+        allowed(currentUrl) && !isLoginPage(currentUrl) && view.isShown && view.isAttachedToWindow
+
     fun release() {
         released = true
         handler.removeCallbacks(sample)

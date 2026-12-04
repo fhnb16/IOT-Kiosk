@@ -45,7 +45,7 @@ header{height:64px;border-bottom:1px solid var(--line);display:flex;align-items:
 nav{border-right:1px solid var(--line);padding:24px 12px}
 nav a{display:block;padding:8px 12px;border-radius:8px;color:var(--secondary)}
 nav a:hover,nav a.active{background:var(--surface);color:var(--text)}
-nav a.active{box-shadow:inset 2px 0 var(--accent)}
+nav a.active{color:var(--accent);box-shadow:inset 2px 0 var(--accent)}
 main{padding:32px;min-width:0}
 .identity{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:32px}
 .identity p{margin-top:8px;color:var(--secondary);overflow-wrap:anywhere}
@@ -67,6 +67,7 @@ summary{cursor:pointer;color:var(--secondary);margin-bottom:12px}
 .list details:not([open]) summary{margin:0}
 .list .actions{margin-top:12px}
 .empty{color:var(--muted);font-size:14px}
+#previewFrame{display:block;max-width:100%;height:auto;max-height:70vh;margin-top:12px;border-radius:8px}
 .feedback{position:sticky;bottom:0;padding:12px 0;background:var(--base);border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;align-items:center}
 .feedback output{font-size:14px;color:var(--secondary)}
 .feedback output[data-error=true],#connectMessage[data-error=true]{color:var(--error)}
@@ -112,7 +113,10 @@ summary{cursor:pointer;color:var(--secondary);margin-bottom:12px}
       <div id="kioskFields" class="grid"></div>
       <div class="actions group">
         <button data-command="reload" data-i18n="reload"></button>
+        <button id="previewPage" data-i18n="previewPage" aria-controls="previewFrame"></button>
+        <button id="hidePreview" data-i18n="hidePreview" hidden></button>
       </div>
+      <canvas id="previewFrame" hidden role="img" aria-labelledby="previewPage"></canvas>
     </section>
     <section class="box" id="screen">
       <h2 data-i18n="screen"></h2>

@@ -1,12 +1,18 @@
 package ru.fhnb.iotkiosk
 
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.fhnb.iotkiosk.features.DisplayProfile
@@ -47,6 +53,8 @@ internal class LanController(
     private val write: (Profile) -> Unit,
     private val command: (LanAction) -> Unit,
     private val volume: () -> JSONObject?,
+    private val colors: () -> JSONObject,
+    private val capture: suspend () -> Bitmap?,
     private val available: () -> Boolean
 ) {
     data class Profile(
@@ -59,10 +67,31 @@ internal class LanController(
     private val main = Handler(Looper.getMainLooper())
 
     fun snapshot(valid: () -> Boolean): JSONObject = onPanel(valid) {
-        envelope(transferable(read())).put("volume", volume())
+        envelope(transferable(read())).put("volume", volume()).put("colors", colors())
     }
 
     fun requireAvailable(valid: () -> Boolean) = onPanel(valid) { Unit }
+
+    // Called on the socket thread. Only the renderer readback runs on the main thread.
+    fun preview(valid: () -> Boolean): ByteArray {
+        val bitmap = runBlocking {
+            withTimeoutOrNull(3_000) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (valid() && available()) capture() else null
+                }
+            }
+        } ?: throw LanError("409 Conflict", "preview_unavailable")
+        try {
+            val output = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
+                throw LanError("409 Conflict", "preview_unavailable")
+            }
+            if (!valid()) throw LanError("403 Forbidden", "session_closed")
+            return output.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     fun save(request: JSONObject, valid: () -> Boolean): JSONObject {
         val data =
@@ -85,7 +114,7 @@ internal class LanController(
                 throw LanError("409 Conflict", "profile_changed")
             }
             write(incoming)
-            envelope(transferable(read()))
+            envelope(transferable(read())).put("colors", colors())
         }
     }
 

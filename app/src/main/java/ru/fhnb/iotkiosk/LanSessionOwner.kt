@@ -4,13 +4,18 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import java.lang.ref.WeakReference
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Process-owned listener. Its controller resolves the current UI only when a request runs. */
 internal object LanSessionOwner {
@@ -42,6 +47,8 @@ internal object LanSessionOwner {
             write = { current().applyLanProfile(it) },
             command = { current().runLanAction(it) },
             volume = { current().lanVolume() },
+            colors = { palette(current()) },
+            capture = { current().captureLanPreview() },
             available = { foreground?.get()?.lanAvailable() == true }
         )
         val server = LanSession(context.applicationContext, controller)
@@ -66,6 +73,24 @@ internal object LanSessionOwner {
             } finally {
                 if (session !== server) server.close()
             }
+        }
+    }
+
+    private fun palette(activity: LauncherActivity): JSONObject {
+        val colors = panelColorScheme(activity, activity.options)
+        fun css(color: Color) = String.format(Locale.ROOT, "#%06x", color.toArgb() and 0xffffff)
+        return JSONObject().apply {
+            put("mode", if (colors.background.luminance() < .5f) "dark" else "light")
+            put("base", css(colors.background))
+            put("surface", css(colors.surfaceContainerLow))
+            put("raised", css(colors.surfaceContainerHigh))
+            put("line", css(colors.outlineVariant))
+            put("text", css(colors.onSurface))
+            put("secondary", css(colors.onSurfaceVariant))
+            put("muted", css(colors.onSurfaceVariant))
+            put("accent", css(colors.primary))
+            put("ink", css(colors.onPrimary))
+            put("error", css(colors.error))
         }
     }
 

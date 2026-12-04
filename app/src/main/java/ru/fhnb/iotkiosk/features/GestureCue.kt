@@ -1,11 +1,15 @@
 ﻿package ru.fhnb.iotkiosk.features
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
+import ru.fhnb.iotkiosk.savedPanelColors
 
 internal enum class SwipeDirection(val dx: Int, val dy: Int) {
     RIGHT(1, 0),
@@ -23,6 +27,32 @@ internal fun swipeProgress(dx: Float, dy: Float, direction: SwipeDirection, dist
 }
 
 internal class GestureCue(context: Context, private val compact: Boolean = false) : View(context) {
+    private val prefs = context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+    private var colors = context.savedPanelColors()
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "config") refreshColors()
+    }
+
+    private fun refreshColors() {
+        colors = context.savedPanelColors()
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
+        refreshColors()
+    }
+
+    override fun onDetachedFromWindow() {
+        prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshColors()
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var direction = SwipeDirection.UP
     private var progress = 0f
@@ -61,11 +91,11 @@ internal class GestureCue(context: Context, private val compact: Boolean = false
         val cx = width / 2f
         val cy = height / 2f
         paint.style = Paint.Style.FILL
-        paint.color = if (progress >= 1) 0xff9ee4c7.toInt() else 0xed263a31.toInt()
+        paint.color = (if (progress >= 1) colors.primary else colors.primaryContainer).toArgb()
         canvas.drawCircle(cx, cy, r, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = (r * .10f).coerceAtLeast(1f)
-        paint.color = if (progress >= 1) 0xff153629.toInt() else 0xffb3eed3.toInt()
+        paint.color = (if (progress >= 1) colors.onPrimary else colors.onPrimaryContainer).toArgb()
         if (!compact && progress > 0) {
             val inset = r * .79f
             canvas.drawArc(

@@ -1,11 +1,18 @@
 package ru.fhnb.iotkiosk.web
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.descendants
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -53,6 +60,37 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
 
     fun reload() {
         state.currentUrl?.let(::load)
+    }
+
+    suspend fun capturePreview(): Bitmap? {
+        val source = browser ?: return null
+        val url = state.currentUrl
+        if (!state.canCapturePreview() || fullscreen) return null
+        val (w, h) = previewSize(source.width, source.height) ?: return null
+        val surface = source.descendants.filterIsInstance<SurfaceView>().firstOrNull()
+        val frame = if (surface != null && surface.holder.surface.isValid) {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            suspendCancellableCoroutine { result ->
+                PixelCopy.request(surface, bitmap, { status ->
+                    if (result.isActive && status == PixelCopy.SUCCESS) {
+                        result.resume(bitmap)
+                    } else {
+                        bitmap.recycle()
+                        if (result.isActive) result.resume(null)
+                    }
+                }, state.handler)
+            }
+        } else {
+            source.descendants.filterIsInstance<TextureView>().firstOrNull()?.getBitmap(w, h)
+        }
+        return if (state.canCapturePreview() && state.currentUrl == url &&
+            browser === source
+        ) {
+            frame
+        } else {
+            frame?.recycle()
+            null
+        }
     }
 
     fun back(): Boolean {

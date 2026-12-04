@@ -53,6 +53,9 @@ const words = {
 
 const el = id => document.getElementById(id);
 Object.assign(words, {
+  previewPage: ["Снимок страницы", "Page snapshot"], hidePreview: ["Скрыть снимок", "Hide snapshot"],
+  preview_unavailable: ["Откройте веб-страницу на панели и дождитесь её загрузки.", "Open the web page on the panel and let it finish loading."],
+  preview_rate: ["Следующий снимок доступен через две секунды.", "Wait two seconds before requesting another snapshot."],
   blackScreen: ["Затемнить экран", "Dim to black"], mediaVolume: ["Громкость медиа", "Media volume"],
   applyVolume: ["Установить громкость", "Set volume"], invalid_level: ["Уровень громкости недоступен", "Volume level unavailable"],
   brightnessPlan: ["Яркость по времени", "Scheduled brightness"], day: ["День", "Day"],
@@ -89,6 +92,7 @@ function report(key, error = false) {
   box.dataset.error = String(error);
 }
 function connection(online) {
+  if (!online) clearPreview();
   el("connection").textContent = t(online ? "online" : "disconnected");
   el("connection").classList.toggle("online", online);
 }
@@ -336,10 +340,16 @@ function normalized(input) {
   return next;
 }
 
-function loadProfile(input) {
+function loadProfile(input, colors) {
   profile = normalized(input);
   const mode = profile.theme.mode;
   document.documentElement.dataset.theme = mode === "light" || mode === "system" ? mode : "dark";
+  if (colors) {
+    document.documentElement.dataset.theme = colors.mode;
+    for (const role of ["base", "surface", "raised", "line", "text", "secondary", "muted", "accent", "ink", "error"]) {
+      document.documentElement.style.setProperty("--" + role, colors[role]);
+    }
+  }
   language = profile.theme.locale === "en" ? "en" : "ru";
   translate();
   el("activeUrl").textContent = profile.kiosk.url;
@@ -357,6 +367,7 @@ async function request(path, method = "GET", data, code = token) {
   if (data) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {method, headers, body:data ? JSON.stringify(data) : undefined,
     cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(8500)});
+  if (response.ok && path === "/preview") return response.blob();
   const body = await response.json();
   if (!response.ok) {
     if (code && response.status === 401) rememberToken("");
@@ -383,7 +394,7 @@ async function work(action) {
 
 async function getProfile(code) {
   const data = await request("/config", "GET", undefined, code);
-  loadProfile(data.profile);
+  loadProfile(data.profile, data.colors);
   showVolume(data.volume);
   rememberToken(code);
   revision = data.revision;
@@ -413,7 +424,7 @@ el("save").addEventListener("click", () => {
   }
   work(async () => {
     const data = await request("/config", "PUT", {revision, profile});
-    loadProfile(data.profile);
+    loadProfile(data.profile, data.colors);
     revision = data.revision;
     dirty = false;
     report("saved");
@@ -428,6 +439,25 @@ function showVolume(volume) {
   slider.value = volume.level;
   el("volumeLevel").value = slider.value + " / " + slider.max;
 }
+
+function clearPreview() {
+  const canvas = el("previewFrame");
+  canvas.width = canvas.height = 0;
+  canvas.hidden = el("hidePreview").hidden = true;
+}
+el("hidePreview").addEventListener("click", clearPreview);
+window.addEventListener("pagehide", clearPreview);
+el("previewPage").addEventListener("click", () => work(async () => {
+  clearPreview();
+  const frame = await createImageBitmap(await request("/preview"));
+  try {
+    const canvas = el("previewFrame");
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    canvas.getContext("2d").drawImage(frame, 0, 0);
+    canvas.hidden = el("hidePreview").hidden = false;
+  } finally { frame.close(); }
+}));
 
 el("volume").addEventListener("input", event => {
   el("volumeLevel").value = event.target.value + " / " + event.target.max;
