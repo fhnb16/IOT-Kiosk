@@ -258,7 +258,7 @@ internal class LanSession(private val context: Context, private val controller: 
 
                 method == "POST" && path == "/action" -> {
                     if (clock < nextAction) throw LanError("429 Too Many Requests", "action_rate")
-                    val action = LanAction.parse(body(256).optString("action"))
+                    val action = LanAction.parse(body(256))
                     nextAction = clock + 1_000
                     controller.action(action, ::valid)
                 }

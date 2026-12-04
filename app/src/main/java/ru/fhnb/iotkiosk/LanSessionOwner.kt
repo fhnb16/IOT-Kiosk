@@ -41,6 +41,7 @@ internal object LanSessionOwner {
             read = { current().profile() },
             write = { current().applyLanProfile(it) },
             command = { current().runLanAction(it) },
+            volume = { current().lanVolume() },
             available = { foreground?.get()?.lanAvailable() == true }
         )
         val server = LanSession(context.applicationContext, controller)

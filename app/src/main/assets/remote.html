@@ -22,6 +22,9 @@ button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 input:not([type=checkbox]),select,textarea{background:var(--base);width:100%;min-height:40px;padding:8px 12px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
+.volume-control{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end}
+.volume-control .field{flex:1 1 200px;max-width:380px}
+.volume-control input[type=range]{accent-color:var(--accent);padding:0;min-height:48px}
 textarea{resize:vertical}
 h1,h2,h3,p{margin:0}
 h1{font-size:clamp(28px,5vw,44px);line-height:1.16;font-weight:550;letter-spacing:-.035em}
@@ -109,13 +112,22 @@ summary{cursor:pointer;color:var(--secondary);margin-bottom:12px}
       <div id="kioskFields" class="grid"></div>
       <div class="actions group">
         <button data-command="reload" data-i18n="reload"></button>
-        <button data-command="saver" data-i18n="saver"></button>
-        <button data-command="wake" data-i18n="wake"></button>
       </div>
     </section>
     <section class="box" id="screen">
       <h2 data-i18n="screen"></h2>
-      <div id="screenFields" class="grid"></div>
+      <div class="actions">
+        <button data-command="saver" data-i18n="saver"></button>
+        <button data-command="black" data-i18n="blackScreen"></button>
+        <button data-command="wake" data-i18n="wake"></button>
+      </div>
+      <div id="volumeControls" class="volume-control group" hidden>
+        <div class="field"><span><label for="volume" data-i18n="mediaVolume"></label> · <output id="volumeLevel" for="volume"></output></span>
+          <input id="volume" type="range" step="1">
+        </div>
+        <button id="applyVolume" data-i18n="applyVolume"></button>
+      </div>
+      <div id="screenFields" class="grid group"></div>
       <details class="group"><summary data-i18n="schedule"></summary><div id="scheduleFields" class="grid"></div></details>
       <details class="group"><summary data-i18n="layout"></summary><div id="layoutFields"></div></details>
     </section>

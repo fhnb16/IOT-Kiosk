@@ -31,12 +31,28 @@ internal enum class DeliveryMode { MANUAL, NIGHT, IMMEDIATE }
 
 internal fun nightDelay(now: ZonedDateTime, start: Int, end: Int): Long {
     require(start in 0..1439 && end in 0..1439 && start != end)
-    val minute = now.hour * 60 + now.minute
-    val inWindow = if (start < end) minute in start until end else minute >= start || minute < end
-    if (inWindow) return 0
+    fun inWindow(at: ZonedDateTime): Boolean {
+        val minute = at.hour * 60 + at.minute
+        return if (start < end) minute in start until end else minute >= start || minute < end
+    }
+    if (inWindow(now)) return 0
     val time = LocalTime.of(start / 60, start % 60)
-    val date = if (minute < start) now.toLocalDate() else now.toLocalDate().plusDays(1)
-    return Duration.between(now, date.atTime(time).atZone(now.zone)).toMillis().coerceAtLeast(0)
+    val rules = now.zone.rules
+    val instant = now.toInstant()
+    // Both occurrences of a repeated local time are valid starts. A clock change
+    // can also take the panel straight into a window whose start was skipped.
+    val starts = generateSequence(now.toLocalDate()) { it.plusDays(1) }.map { it.atTime(time) }
+        .flatMap { local -> rules.getValidOffsets(local).map { local.toInstant(it) }.sorted() }
+    val nextStart = starts.first { it > instant }
+    val transition = rules.nextTransition(instant)?.instant
+    val next = if (transition != null && transition < nextStart &&
+        inWindow(transition.atZone(now.zone))
+    ) {
+        transition
+    } else {
+        nextStart
+    }
+    return Duration.between(instant, next).toMillis().coerceAtLeast(1)
 }
 
 internal object UpdateSchedule {

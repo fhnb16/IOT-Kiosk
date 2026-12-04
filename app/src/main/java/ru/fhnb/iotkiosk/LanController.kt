@@ -11,14 +11,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.fhnb.iotkiosk.features.DisplayProfile
 
-internal enum class LanAction(val wireName: String) {
-    RELOAD("reload"),
-    SAVER("saver"),
-    WAKE("wake");
+internal sealed interface LanAction {
+    data object Reload : LanAction
+    data object Saver : LanAction
+    data object Black : LanAction
+    data object Wake : LanAction
+    data class Volume(val level: Int) : LanAction
 
     companion object {
-        fun parse(value: String): LanAction = entries.firstOrNull { it.wireName == value }
-            ?: throw LanError("400 Bad Request", "unknown_action")
+        fun parse(body: JSONObject): LanAction = when (body.optString("action")) {
+            "reload" -> Reload
+
+            "saver" -> Saver
+
+            "black" -> Black
+
+            "wake" -> Wake
+
+            "volume" -> {
+                val level = body.opt("level") as? Int
+                if (level == null || level < 0) throw LanError("400 Bad Request", "invalid_level")
+                Volume(level)
+            }
+
+            else -> throw LanError("400 Bad Request", "unknown_action")
+        }
     }
 }
 
@@ -29,6 +46,7 @@ internal class LanController(
     private val read: () -> JSONObject,
     private val write: (Profile) -> Unit,
     private val command: (LanAction) -> Unit,
+    private val volume: () -> JSONObject?,
     private val available: () -> Boolean
 ) {
     data class Profile(
@@ -41,7 +59,7 @@ internal class LanController(
     private val main = Handler(Looper.getMainLooper())
 
     fun snapshot(valid: () -> Boolean): JSONObject = onPanel(valid) {
-        envelope(transferable(read()))
+        envelope(transferable(read())).put("volume", volume())
     }
 
     fun requireAvailable(valid: () -> Boolean) = onPanel(valid) { Unit }
@@ -73,7 +91,7 @@ internal class LanController(
 
     fun action(action: LanAction, valid: () -> Boolean): JSONObject = onPanel(valid) {
         command(action)
-        JSONObject().put("ok", true)
+        JSONObject().put("ok", true).put("volume", volume())
     }
 
     private fun <T> onPanel(valid: () -> Boolean, work: () -> T): T {

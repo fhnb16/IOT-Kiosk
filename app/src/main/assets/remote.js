@@ -53,6 +53,8 @@ const words = {
 
 const el = id => document.getElementById(id);
 Object.assign(words, {
+  blackScreen: ["Затемнить экран", "Dim to black"], mediaVolume: ["Громкость медиа", "Media volume"],
+  applyVolume: ["Установить громкость", "Set volume"], invalid_level: ["Уровень громкости недоступен", "Volume level unavailable"],
   brightnessPlan: ["Яркость по времени", "Scheduled brightness"], day: ["День", "Day"],
   evening: ["Вечер", "Evening"], nightLight: ["Ночь", "Night"],
   shiftContent: ["Сдвиг веб-панели", "Shift web panel content"], yandexWeather: ["Яндекс Погода", "Yandex Weather"],
@@ -382,6 +384,7 @@ async function work(action) {
 async function getProfile(code) {
   const data = await request("/config", "GET", undefined, code);
   loadProfile(data.profile);
+  showVolume(data.volume);
   rememberToken(code);
   revision = data.revision;
   dirty = false;
@@ -416,6 +419,24 @@ el("save").addEventListener("click", () => {
     report("saved");
   });
 });
+function showVolume(volume) {
+  el("volumeControls").hidden = !volume;
+  if (!volume) return;
+  const slider = el("volume");
+  slider.min = volume.min;
+  slider.max = volume.max;
+  slider.value = volume.level;
+  el("volumeLevel").value = slider.value + " / " + slider.max;
+}
+
+el("volume").addEventListener("input", event => {
+  el("volumeLevel").value = event.target.value + " / " + event.target.max;
+});
+el("applyVolume").addEventListener("click", () => work(async () => {
+  const reply = await request("/action", "POST", {action:"volume", level:el("volume").valueAsNumber});
+  showVolume(reply.volume);
+  report("done");
+}));
 for (const button of document.querySelectorAll("[data-command]")) {
   button.addEventListener("click", () => work(async () => {
     await request("/action", "POST", {action:button.dataset.command});

@@ -649,11 +649,38 @@ class LauncherActivity : ComponentActivity() {
         applyProfile(json)
     }
 
+    internal fun lanVolume(): JSONObject? {
+        val stream = AudioManager.STREAM_MUSIC
+        val min = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+        val max = audio.getStreamMaxVolume(stream)
+        if (audio.isVolumeFixed || max <= min) return null
+        return JSONObject().put(
+            "min",
+            min
+        ).put("max", max).put("level", audio.getStreamVolume(stream))
+    }
+
     internal fun runLanAction(action: LanAction) {
         when (action) {
-            LanAction.RELOAD -> requestPage()
-            LanAction.SAVER -> display.saver()
-            LanAction.WAKE -> display.back()
+            LanAction.Reload -> requestPage()
+
+            LanAction.Saver -> display.saver()
+
+            LanAction.Black -> display.black()
+
+            LanAction.Wake -> display.back()
+
+            is LanAction.Volume -> {
+                val range = lanVolume() ?: throw LanError("409 Conflict", "action_unavailable")
+                if (action.level !in range.getInt("min")..range.getInt("max")) {
+                    throw LanError("400 Bad Request", "invalid_level")
+                }
+                try {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, action.level, 0)
+                } catch (error: SecurityException) {
+                    throw LanError("409 Conflict", "action_unavailable", error)
+                }
+            }
         }
     }
 

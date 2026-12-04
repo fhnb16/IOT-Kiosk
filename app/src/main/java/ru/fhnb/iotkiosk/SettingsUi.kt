@@ -613,6 +613,24 @@ private data class ShortcutDraft(val url: String, val title: String, val fetchTi
                 UpdateScheduleControls()
                 ru.fhnb.iotkiosk.features.WebViewUpdates(a)
                 a.release?.let { update ->
+                    if (update.changelog.isNotBlank()) {
+                        var expanded by remember(update.code) { mutableStateOf(false) }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(
+                                if (expanded) {
+                                    a.t("Скрыть изменения", "Hide release notes")
+                                } else {
+                                    a.t("Что нового", "Release notes") + " · " + update.name
+                                }
+                            )
+                        }
+                        if (expanded) {
+                            Text(
+                                update.changelog,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                     Action(
                         a.t(
                             "Скачать",
