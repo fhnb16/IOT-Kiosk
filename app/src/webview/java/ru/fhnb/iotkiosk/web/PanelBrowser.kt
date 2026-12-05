@@ -222,9 +222,10 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         val desktop = ua == "desktop"
         val system = WebSettings.getDefaultUserAgent(activity)
         browser.settings.userAgentString = when (ua) {
-            "desktop" -> system
-                .replace(Regex("\\([^)]*Android[^)]*\\)"), "(X11; Linux x86_64)")
-                .replace(" Mobile ", " ").replace("Version/4.0 ", "")
+            "desktop" ->
+                system
+                    .replace(Regex("\\([^)]*Android[^)]*\\)"), "(X11; Linux x86_64)")
+                    .replace(" Mobile ", " ").replace("Version/4.0 ", "")
 
             // Chrome on Android tablets sends the same string without "Mobile".
             "tablet" -> system.replace(" Mobile ", " ").replace("Version/4.0 ", "")

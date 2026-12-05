@@ -156,14 +156,16 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             "desktop" -> null
 
             // Firefox on Android tablets names itself "Tablet" instead of "Mobile".
-            "tablet" -> org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION
-                .substringBefore('.').let { major ->
-                    "Mozilla/5.0 (Android ${android.os.Build.VERSION.RELEASE}; Tablet; " +
-                        "rv:$major.0) Gecko/$major.0 Firefox/$major.0"
-                }
+            "tablet" -> tabletAgent()
 
             else -> ua
         }
+    }
+
+    private fun tabletAgent(): String {
+        val major = org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION.substringBefore('.')
+        val release = android.os.Build.VERSION.RELEASE
+        return "Mozilla/5.0 (Android $release; Tablet; rv:$major.0) Gecko/$major.0 Firefox/$major.0"
     }
 
     fun resume(saverIntervalSec: Int? = null) {
