@@ -7,12 +7,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,22 +61,13 @@ internal fun UpdateScheduleControls() {
             }
         }
         if (enabled) {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { expanded = true }) {
-                    Text(context.words("Интервал · $hours ч", "Interval · $hours h"))
-                }
-                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                    UpdateSchedule.intervals.forEach { choice ->
-                        DropdownMenuItem(text = {
-                            Text(context.words("$choice ч", "$choice h"))
-                        }, onClick = {
-                            UpdateSchedule.configure(context, true, choice)
-                            expanded = false
-                        })
-                    }
-                }
-            }
+            Choices(
+                context.words("Интервал проверки", "Check interval"),
+                UpdateSchedule.intervals.map {
+                    it.toString() to context.words("каждые $it ч", "every $it h")
+                },
+                hours.toString()
+            ) { UpdateSchedule.configure(context, true, it.toInt()) }
             DeliveryControls(mode, start, end) { selected, from, until ->
                 UpdateSchedule.policy(context, selected, from, until)
             }

@@ -43,6 +43,7 @@ import ru.fhnb.iotkiosk.features.PanelSplit
 import ru.fhnb.iotkiosk.web.PanelBrowser
 
 internal data class AppLink(val label: String, val component: ComponentName)
+internal data class PanelNotice(val text: String, val id: Long)
 internal enum class Page { WEB, HOME, APPS, SETTINGS, RULES, DIAGNOSTICS, SAFE }
 
 class LauncherActivity : ComponentActivity() {
@@ -58,6 +59,8 @@ class LauncherActivity : ComponentActivity() {
     internal var settingsSection by mutableStateOf("")
     internal var drawer by mutableStateOf(false)
     internal var prompt by mutableStateOf("")
+    internal var pinError by mutableStateOf("")
+    internal var notice by mutableStateOf<PanelNotice?>(null)
     internal var message by mutableStateOf("")
     internal var details by mutableStateOf("")
     internal var apps by mutableStateOf(emptyList<AppLink>())
@@ -179,7 +182,12 @@ class LauncherActivity : ComponentActivity() {
     internal fun t(ru: String, en: String) = if (options.locale == "ru") ru else en
     internal fun say(text: String) {
         message = text
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        // A cover view or another app hides the Compose snackbar, so fall back to a toast there.
+        if (active && !cover && !isFinishing) {
+            notice = PanelNotice(text, android.os.SystemClock.uptimeMillis())
+        } else {
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        }
     }
     private fun firstPage() = when (mode) {
         "LAUNCHER" -> Page.HOME
@@ -188,9 +196,14 @@ class LauncherActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The stock eWeLink app answers every Back press with a MAIN/LAUNCHER intent for the
+        // selected launcher, and it arrives before the key itself. Resetting the page for it
+        // undid Back (section → start page, then Back opened the drawer), so only Home resets.
+        val home = intent.hasCategory(Intent.CATEGORY_HOME)
+        if (intent.action != UpdateSchedule.OPEN && !home) return
         cancelPrompt()
         drawer = false
-        if (intent.action == UpdateSchedule.OPEN) openUpdateNotice() else show(firstPage())
+        if (home) show(firstPage()) else openUpdateNotice()
     }
     private fun openUpdateNotice() {
         if (mode == "KIOSK" || mode == "SAFEMODE") {
@@ -483,21 +496,22 @@ class LauncherActivity : ComponentActivity() {
     }
     internal fun cancelPrompt() {
         prompt = ""
+        pinError = ""
         afterPin = null
     }
     internal fun unlock(value: String, confirm: String) {
         if (busy) return
         val kind = prompt
         val pending = afterPin
+        if (kind == "create" && value != confirm) {
+            pinError = t("PIN-коды не совпадают", "PINs do not match")
+            return
+        }
         io {
             val ok = withContext(Dispatchers.Default) {
                 if (kind == "create") {
-                    if (value != confirm) {
-                        false
-                    } else {
-                        pin.set(value)
-                        true
-                    }
+                    pin.set(value)
+                    true
                 } else {
                     pin.verify(value)
                 }
@@ -507,14 +521,21 @@ class LauncherActivity : ComponentActivity() {
                 cancelPrompt()
                 pending?.invoke()
             } else {
-                say(
-                    t(
-                        "Проверьте PIN. После пяти ошибок подождите 30 секунд",
-                        "Check PIN. After five failures wait 30 seconds"
-                    )
-                )
+                pinError = pinFailure()
             }
         }
+    }
+
+    private fun pinFailure(): String {
+        val wait = (prefs.getLong("blockedUntil", 0) - System.currentTimeMillis()) / 1000
+        if (wait > 0) {
+            return t(
+                "Слишком много попыток. Повторите через ${wait + 1} с",
+                "Too many attempts. Try again in ${wait + 1} s"
+            )
+        }
+        val left = (5 - prefs.getInt("pinFails", 0)).coerceAtLeast(1)
+        return t("Неверный PIN. Осталось попыток · $left", "Wrong PIN. Attempts left · $left")
     }
 
     // User actions can fail in IO, JSON parsing, Android policy or UI integration.

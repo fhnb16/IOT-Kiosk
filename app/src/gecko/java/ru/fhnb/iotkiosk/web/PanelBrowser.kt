@@ -371,6 +371,9 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     private val content = object : GeckoSession.ContentDelegate {
         override fun onCrash(session: GeckoSession) = recover(session)
         override fun onKill(session: GeckoSession) = recover(session)
+        override fun onFirstContentfulPaint(session: GeckoSession) {
+            if (session === this@PanelBrowser.session) state.painted()
+        }
         override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
             if (session === this@PanelBrowser.session) fullscreen = fullScreen
         }

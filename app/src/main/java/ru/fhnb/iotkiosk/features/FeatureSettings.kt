@@ -20,12 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +60,13 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ru.fhnb.iotkiosk.Hint
+import ru.fhnb.iotkiosk.NumberSetting
+import ru.fhnb.iotkiosk.SettingsGroup
+import ru.fhnb.iotkiosk.SliderSetting
+import ru.fhnb.iotkiosk.StatusLine
+import ru.fhnb.iotkiosk.TimeSetting
+import ru.fhnb.iotkiosk.Toggle
 
 internal class FeatureSettings(
     private val a: Activity,
@@ -76,9 +83,9 @@ internal class FeatureSettings(
                 when (section) {
                     "screen" -> Screen()
                     "saver" -> Saver()
-                    "weather" -> WeatherOptions()
+                    "weather" -> SettingsGroup { WeatherOptions() }
                     "gestures" -> Gestures()
-                    "assistant" -> Assistant()
+                    "assistant" -> SettingsGroup { Assistant() }
                 }
             }
         }
@@ -86,16 +93,24 @@ internal class FeatureSettings(
 
     @Composable private fun Flag(key: String, title: String, default: Boolean): Boolean {
         var checked by remember { mutableStateOf(p.getBoolean(key, default)) }
-        ListItem(
-            headlineContent = { Text(title) },
-            trailingContent = { Switch(checked, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch) {
-                checked = it
-                p.edit().putBoolean(key, it).apply()
-                onChange()
-            }
-        )
+        Toggle(title, checked) {
+            checked = it
+            p.edit().putBoolean(key, it).apply()
+            onChange()
+        }
         return checked
+    }
+
+    /** Same surface as the settings groups, so every section reads as one system. */
+    @Composable private fun Card(
+        modifier: Modifier,
+        content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+    ) {
+        androidx.compose.material3.Surface(
+            modifier,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer
+        ) { Column(content = content) }
     }
 
     @Composable private fun OptionRow(
@@ -107,6 +122,7 @@ internal class FeatureSettings(
         ListItem(
             headlineContent = { Text(title) },
             leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.fillMaxWidth().selectable(
                 selected = selected,
                 enabled = enabled,
@@ -158,162 +174,212 @@ internal class FeatureSettings(
     }
     private fun invalid() = a.notice("Проверьте значения полей", "Check the values in the form")
 
+    private fun store(change: android.content.SharedPreferences.Editor.() -> Unit) {
+        p.edit().also { it.change() }.apply()
+        onChange()
+    }
+
+    private fun time(key: String, default: String): LocalTime =
+        runCatching { LocalTime.parse(p.getString(key, default)) }
+            .getOrDefault(LocalTime.parse(default))
+
+    /** Every control saves immediately, so leaving the screen never loses a change. */
     @Composable private fun Screen() {
-        var idle by remember { mutableStateOf(p.getInt("idle", 5).toString()) }
-        var wake by remember { mutableStateOf(p.getInt("wakeSeconds", 30).toString()) }
-        var start by remember { mutableStateOf(p.getString("start", "02:00").orEmpty()) }
-        var end by remember { mutableStateOf(p.getString("end", "07:00").orEmpty()) }
+        var start by remember { mutableStateOf(time("start", "02:00")) }
+        var end by remember { mutableStateOf(time("end", "07:00")) }
         var days by remember { mutableIntStateOf(p.getInt("days", 127)) }
-        var lux by remember { mutableStateOf(p.getInt("lightLux", 50).toString()) }
         val sensors = remember { a.getSystemService(SensorManager::class.java) }
-        Field(tr("Бездействие, мин • 0–240 (0 = выкл.)", "Idle minutes • 0–240 (0 = off)"), idle, {
-            idle =
-                it
-        }, number = true)
-        Flag("idleBlack", tr("Чёрный экран при бездействии", "Black screen when idle"), false)
-        if (Flag("night", tr("Чёрный экран по расписанию", "Scheduled black screen"), false)) {
-            Field(tr("Начало, ЧЧ:ММ", "Start, HH:MM"), start, { start = it })
-            Field(tr("Конец, ЧЧ:ММ", "End, HH:MM"), end, { end = it })
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                DayOfWeek.values().forEachIndexed { i, d ->
-                    val bit = 1 shl i
-                    FilterChip(
-                        days and bit != 0,
-                        onClick = { days = days xor bit },
-                        label = {
-                            Text(
-                                d.getDisplayName(
-                                    TextStyle.SHORT,
-                                    Locale.forLanguageTag(a.panelLanguage())
+        SettingsGroup(tr("Сон при бездействии", "Sleep when idle")) {
+            SliderSetting(
+                tr("Включать заставку через", "Start screensaver after"),
+                p.getInt("idle", 5).coerceIn(0, 240),
+                0..240,
+                format = { if (it == 0) tr("никогда", "never") else tr("$it мин", "$it min") }
+            ) { store { putInt("idle", it) } }
+            Flag("idleBlack", tr("Чёрный экран вместо заставки", "Black screen instead"), false)
+        }
+        SettingsGroup(tr("Ночной режим", "Night mode")) {
+            if (Flag("night", tr("Чёрный экран по расписанию", "Scheduled black screen"), false)) {
+                TimeSetting(tr("Начало", "Start"), start) {
+                    if (it == end) {
+                        same()
+                    } else {
+                        start = it
+                        store { putString("start", it.toString()) }
+                    }
+                }
+                TimeSetting(tr("Конец", "End"), end) {
+                    if (it == start) {
+                        same()
+                    } else {
+                        end = it
+                        store { putString("end", it.toString()) }
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DayOfWeek.values().forEachIndexed { i, d ->
+                        val bit = 1 shl i
+                        FilterChip(
+                            days and bit != 0,
+                            onClick = {
+                                val next = days xor bit
+                                // At least one day keeps the schedule meaningful.
+                                if (next != 0) {
+                                    days = next
+                                    store { putInt("days", next) }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    d.getDisplayName(
+                                        TextStyle.SHORT,
+                                        Locale.forLanguageTag(a.panelLanguage())
+                                    )
                                 )
-                            )
-                        }
-                    )
+                            }
+                        )
+                    }
                 }
             }
-        }
-        Field(tr("Пробуждение, с • 5–600", "Wake duration, s • 5–600"), wake, {
-            wake = it
-        }, number = true)
-        val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null
-        if (light) {
-            Flag(
-                "lightWake",
-                tr("Разбудить при повышении освещения", "Wake when the light rises"),
-                false
-            )
-            Field(tr("Порог, лк • 2–10000", "Threshold, lx • 2–10000"), lux, {
-                lux = it
-            }, number = true)
-        } else {
-            Text(
+            SliderSetting(
+                tr("Не гаснуть после касания", "Stay awake after a touch"),
+                p.getInt("wakeSeconds", 30).coerceIn(5, 600),
+                5..600,
+                step = 5,
+                format = { tr("$it с", "$it s") }
+            ) { store { putInt("wakeSeconds", it) } }
+            Hint(
                 tr(
-                    "Датчик освещения отсутствует. Для пробуждения коснитесь экрана.",
-                    "No ambient light sensor. Touch the screen to wake."
+                    "Сколько экран остаётся включённым, если коснуться его ночью или в чёрном режиме.",
+                    "How long the screen stays on after a touch at night or in black mode."
                 )
             )
         }
-        if (sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null) {
-            Flag("proximityWake", tr("Разбудить при приближении", "Wake on proximity"), false)
-        }
-        Save {
-            val from = runCatching { LocalTime.parse(start) }.getOrNull()
-            val to = runCatching { LocalTime.parse(end) }.getOrNull()
-            val minutes = idle.toIntOrNull()
-            val seconds = wake.toIntOrNull()
-            val threshold = lux.toIntOrNull()
-            if (from == null || to == null || from == to || minutes == null || minutes !in 0..240 ||
-                seconds == null || seconds !in 5..600 || threshold == null ||
-                threshold !in 2..10000
-            ) {
-                invalid()
+        SettingsGroup(tr("Пробуждение", "Wake")) {
+            if (sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null) {
+                val light = Flag(
+                    "lightWake",
+                    tr("Разбудить при включении света", "Wake when the light turns on"),
+                    false
+                )
+                if (light) {
+                    NumberSetting(
+                        tr("Порог освещённости", "Light threshold"),
+                        p.getInt("lightLux", 50).coerceIn(2, 10000),
+                        2..10000,
+                        tr("лк", "lx")
+                    ) { store { putInt("lightLux", it) } }
+                }
             } else {
-                p.edit().putString(
-                    "start",
-                    from.toString()
-                ).putString("end", to.toString()).putInt("days", days)
-                    .putInt(
-                        "idle",
-                        minutes
-                    ).putInt("wakeSeconds", seconds).putInt("lightLux", threshold).apply()
-                saved()
+                StatusLine(
+                    null,
+                    tr(
+                        "Датчика освещения нет. Для пробуждения коснитесь экрана.",
+                        "No ambient light sensor. Touch the screen to wake."
+                    )
+                )
+            }
+            if (sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null) {
+                Flag("proximityWake", tr("Разбудить при приближении", "Wake on proximity"), false)
             }
         }
-        Flag(
-            "shiftContent",
-            tr("Сдвиг панели на 2 пикселя раз в минуту", "Shift panel by 2 pixels each minute"),
-            false
-        )
+        SettingsGroup(tr("Защита экрана", "Screen care")) {
+            Flag(
+                "shiftContent",
+                tr(
+                    "Сдвигать панель на 2 пикселя раз в минуту",
+                    "Shift panel by 2 pixels each minute"
+                ),
+                false
+            )
+            Hint(
+                tr(
+                    "Снижает риск выгорания при постоянно открытой странице.",
+                    "Reduces burn-in risk while the page stays open."
+                )
+            )
+        }
         Brightness()
     }
 
+    private fun same() = a.notice(
+        "Начало и конец должны различаться",
+        "Start and end must be different"
+    )
+
     @Composable private fun Brightness() {
-        var expanded by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = {
-            expanded = !expanded
-        }) { Text(tr("Расписание яркости", "Brightness schedule")) }
-        if (!expanded) return
-        Flag("brightnessPlan", tr("Яркость по времени суток", "Use scheduled brightness"), false)
-        val points = remember { BrightnessPlan.defaults }
-        val times = remember {
-            mutableStateListOf(
-                *points.map { (id, point) ->
-                    p.getString(id + "At", point.time.toString()).orEmpty()
-                }.toTypedArray()
-            )
-        }
-        val values = remember {
-            mutableStateListOf(
-                *points.map { (id, point) ->
-                    p.getInt(id + "Pct", point.percent).toString()
-                }.toTypedArray()
-            )
-        }
-        val titles = listOf(tr("День", "Day"), tr("Вечер", "Evening"), tr("Ночь", "Night"))
-        points.forEachIndexed { index, _ ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Field(
-                        titles[index] + " • " + tr("ЧЧ:ММ", "HH:MM"),
-                        times[index],
-                        { times[index] = it }
-                    )
+        SettingsGroup(tr("Яркость по расписанию", "Scheduled brightness")) {
+            if (!Flag(
+                    "brightnessPlan",
+                    tr("Менять яркость по времени суток", "Change brightness by time of day"),
+                    false
+                )
+            ) {
+                return@SettingsGroup
+            }
+            val points = remember { BrightnessPlan.defaults }
+            val times = remember {
+                mutableStateListOf(
+                    *points.map { (id, point) -> time(id + "At", point.time.toString()) }
+                        .toTypedArray()
+                )
+            }
+            val values = remember {
+                mutableStateListOf(
+                    *points.map { (id, point) ->
+                        p.getInt(id + "Pct", point.percent).coerceIn(1, 100)
+                    }.toTypedArray()
+                )
+            }
+            fun persist(): Boolean {
+                val config = runCatching {
+                    points.indices.map { BrightnessPoint(times[it], values[it]) }
+                        .also { BrightnessPlan(it) }
+                }.getOrNull() ?: return false
+                store {
+                    config.forEachIndexed { index, point ->
+                        val id = points[index].first
+                        putString(
+                            id + "At",
+                            point.time.toString()
+                        ).putInt(id + "Pct", point.percent)
+                    }
                 }
-                Column(Modifier.weight(1f)) {
-                    Field(
-                        tr("Яркость, %", "Brightness, %"),
-                        values[index],
-                        { values[index] = it },
-                        number = true
-                    )
+                return true
+            }
+            val titles = listOf(tr("День", "Day"), tr("Вечер", "Evening"), tr("Ночь", "Night"))
+            points.indices.forEach { index ->
+                Text(
+                    titles[index],
+                    Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                TimeSetting(tr("Начинается в", "Starts at"), times[index]) {
+                    val previous = times[index]
+                    times[index] = it
+                    if (!persist()) {
+                        times[index] = previous
+                        a.notice(
+                            "Время периодов должно различаться",
+                            "Periods need different times"
+                        )
+                    }
+                }
+                SliderSetting(
+                    tr("Яркость", "Brightness"),
+                    values[index],
+                    1..100,
+                    step = 5,
+                    format = { "$it %" }
+                ) {
+                    values[index] = it
+                    persist()
                 }
             }
         }
-        OutlinedButton(onClick = {
-            val config = runCatching {
-                points.indices.map {
-                    BrightnessPoint(LocalTime.parse(times[it]), values[it].toInt())
-                }
-                    .also { BrightnessPlan(it) }
-            }.getOrNull()
-            if (config == null) {
-                invalid()
-            } else {
-                val changes = p.edit()
-                config.forEachIndexed { index, point ->
-                    val id = points[index].first
-                    changes.putString(
-                        id + "At",
-                        point.time.toString()
-                    ).putInt(id + "Pct", point.percent)
-                }
-                changes.apply()
-                saved()
-            }
-        }) { Text(tr("Применить расписание", "Apply schedule")) }
     }
 
     @Composable private fun Saver() {
@@ -767,93 +833,87 @@ internal class FeatureSettings(
             rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                 refresh++
             }
-        Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
-        Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
-        Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
-        GestureZoneEditor()
-        GestureCalibration()
-        Text(
-            tr(
-                "Удерживайте каплю для ассистента. Дважды коснитесь полоски для чёрного экрана.",
-                "Hold the droplet for the assistant. Double-tap the pill for a black screen."
-            )
-        )
-        val connected = PanelNavigation.connected()
-        Text(
-            if (connected) {
-                tr("Специальные возможности подключены", "Accessibility connected")
-            } else {
-                tr("Специальные возможности отключены", "Accessibility disconnected")
-            }
-        )
-        val recovery = remember(connected, refresh) { PanelNavigation.needsRecovery(a) }
-        if (recovery) {
-            Text(
+        SettingsGroup(tr("Элементы управления", "Controls")) {
+            Flag("pill", tr("Полоска навигации", "Navigation pill"), true)
+            Flag("drop", tr("Плавающая капля", "Floating droplet"), true)
+            Flag("edges", tr("Свайпы от краёв", "Edge swipes"), true)
+            Hint(
                 tr(
-                    "Для системных жестов включите IOT Kiosk в специальных возможностях.",
-                    "For system gestures, enable IOT Kiosk in Accessibility."
+                    "Удерживайте каплю для ассистента. Дважды коснитесь полоски для чёрного экрана.",
+                    "Hold the droplet for the assistant. Double-tap the pill for a black screen."
                 )
             )
         }
-        OutlinedButton(onClick = {
-            runCatching { settings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                .onFailure {
-                    a.notice("Системные настройки недоступны", "System settings unavailable")
+        SettingsGroup { GestureZoneEditor() }
+        SettingsGroup { GestureCalibration() }
+        SettingsGroup(tr("Системная навигация", "System navigation")) {
+            val connected = PanelNavigation.connected()
+            StatusLine(
+                connected,
+                if (connected) {
+                    tr("Специальные возможности подключены", "Accessibility connected")
+                } else {
+                    tr("Специальные возможности отключены", "Accessibility disconnected")
                 }
-        }) {
-            Text(tr("Открыть специальные возможности", "Open Accessibility settings"))
+            )
+            val recovery = remember(connected, refresh) { PanelNavigation.needsRecovery(a) }
+            if (recovery) {
+                Hint(
+                    tr(
+                        "Для системных жестов включите IOT Kiosk в специальных возможностях.",
+                        "For system gestures, enable IOT Kiosk in Accessibility."
+                    )
+                )
+            }
+            OutlinedButton(onClick = {
+                runCatching { settings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure {
+                        a.notice("Системные настройки недоступны", "System settings unavailable")
+                    }
+            }) {
+                Text(tr("Открыть специальные возможности", "Open Accessibility settings"))
+            }
         }
-        OtherApps()
+        SettingsGroup(tr("Поверх других приложений", "Over other apps")) { OtherApps() }
     }
 
     @Composable private fun GestureZoneEditor() {
-        var side by remember { mutableStateOf(GestureZones.side(p).toString()) }
-        var bottom by remember {
-            mutableStateOf(
-                if (p.contains(
-                        GestureZones.BOTTOM
-                    )
-                ) {
-                    GestureZones.bottom(p, false).toString()
-                } else {
-                    ""
-                }
-            )
-        }
-        Text(tr("Зоны касания", "Touch zones"), style = MaterialTheme.typography.titleMedium)
-        Field(tr("Ширина боковой зоны, 16–24 dp", "Side zone width, 16–24 dp"), side, {
-            side = it
-        }, true)
-        Field(tr("Высота нижней зоны, 24–32 dp", "Bottom zone height, 24–32 dp"), bottom, {
-            bottom =
-                it
-        }, true)
-        Text(
+        var customBottom by remember { mutableStateOf(p.contains(GestureZones.BOTTOM)) }
+        Text(tr("Зоны касания", "Touch zones"), style = MaterialTheme.typography.titleSmall)
+        SliderSetting(
+            tr("Ширина боковой зоны", "Side zone width"),
+            GestureZones.side(p),
+            GestureZones.sideRange,
+            format = { "$it dp" }
+        ) { store { putInt(GestureZones.SIDE, it) } }
+        Toggle(
+            tr("Своя высота нижней зоны", "Custom bottom zone height"),
+            customBottom,
             tr(
-                "Пустая высота — 26 dp в панели и 24 dp поверх приложений.",
-                "Leave height empty for 26 dp in the panel and 24 dp over other apps."
+                "Иначе 26 dp в панели и 24 dp поверх приложений",
+                "Otherwise 26 dp in the panel and 24 dp over other apps"
             )
-        )
-        val width = side.toIntOrNull()
-        val height = bottom.toIntOrNull()
-        Button(
-            enabled = width != null && width in GestureZones.sideRange &&
-                (bottom.isEmpty() || (height != null && height in GestureZones.bottomRange)),
-            onClick = {
-                if (width != null) {
-                    val edit = p.edit().putInt(GestureZones.SIDE, width)
-                    if (height ==
-                        null
-                    ) {
-                        edit.remove(GestureZones.BOTTOM)
-                    } else {
-                        edit.putInt(GestureZones.BOTTOM, height)
-                    }
-                    edit.apply()
-                    saved()
+        ) {
+            customBottom = it
+            store {
+                if (it) {
+                    putInt(
+                        GestureZones.BOTTOM,
+                        GestureZones.bottom(p, false)
+                    )
+                } else {
+                    remove(GestureZones.BOTTOM)
                 }
             }
-        ) { Text(tr("Применить размеры", "Apply sizes")) }
+        }
+        if (customBottom) {
+            SliderSetting(
+                tr("Высота нижней зоны", "Bottom zone height"),
+                GestureZones.bottom(p, false),
+                GestureZones.bottomRange,
+                format = { "$it dp" }
+            ) { store { putInt(GestureZones.BOTTOM, it) } }
+        }
     }
 
     @Composable private fun OtherApps() {
@@ -902,9 +962,16 @@ internal class FeatureSettings(
         }
         Text(
             "Shizuku",
-            style = MaterialTheme.typography.titleMedium
+            style = MaterialTheme.typography.titleSmall
         )
-        Text(message)
+        StatusLine(
+            when (status) {
+                BridgeState.READY -> true
+                BridgeState.OFF, BridgeState.BINDING, BridgeState.RETRYING -> null
+                else -> false
+            },
+            message
+        )
         if (manager != null) {
             OutlinedButton(onClick = {
                 runCatching { a.startActivity(manager) }.onFailure {
@@ -1001,7 +1068,16 @@ internal class FeatureSettings(
             OptionRow(name, mode == key) { mode = key }
         }
         if (mode == "app") {
-            if (component.isNotBlank()) Text(component)
+            if (component.isNotBlank()) {
+                val label = remember(component) {
+                    runCatching {
+                        val target = requireNotNull(ComponentName.unflattenFromString(component))
+                        a.packageManager.getActivityInfo(target, 0)
+                            .loadLabel(a.packageManager).toString()
+                    }.getOrDefault(component)
+                }
+                StatusLine(true, label)
+            }
             OutlinedButton(onClick = {
                 picking = !picking
             }) { Text(tr("Выбрать приложение", "Choose app")) }

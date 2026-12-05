@@ -23,8 +23,13 @@ internal fun Context.panelLanguage(): String = runCatching {
     ).optJSONObject("theme")?.optString("locale", "ru")
         ?: "ru"
 }.getOrDefault("ru")
-internal fun Context.notice(ru: String, en: String) =
-    Toast.makeText(this, words(ru, en), Toast.LENGTH_LONG).show()
+internal fun Context.notice(ru: String, en: String) {
+    if (this is ru.fhnb.iotkiosk.LauncherActivity) {
+        say(words(ru, en))
+    } else {
+        Toast.makeText(this, words(ru, en), Toast.LENGTH_LONG).show()
+    }
+}
 internal fun Context.dp(value: Int): Int = (resources.displayMetrics.density * value).roundToInt()
 internal fun httpsAddress(value: String): Boolean = runCatching {
     val uri = Uri.parse(value)

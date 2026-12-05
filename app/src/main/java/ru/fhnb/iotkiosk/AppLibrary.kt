@@ -6,7 +6,8 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.ImageView
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,18 +27,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,12 +52,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,7 +78,7 @@ internal val AppLink.id: String get() = component.flattenToString()
 internal fun LauncherActivity.hiddenApps(): Set<String> =
     getSharedPreferences(APP_PREFS, 0).getStringSet("hidden", emptySet()).orEmpty().toSet()
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun AppLibrary(a: LauncherActivity) {
     val preferences = remember(a) { a.getSharedPreferences(APP_PREFS, 0) }
@@ -120,19 +126,23 @@ internal fun AppLibrary(a: LauncherActivity) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(onClick = {
+                        a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
+                    }) { PanelIcon(R.drawable.ic_panel_back, a.t("Назад", "Back")) }
                     Text(
                         a.t("Приложения", "Apps"),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.headlineSmall
                     )
-                    OutlinedButton(onClick = {
-                        a.show(if (a.mode == "LAUNCHER") Page.HOME else Page.WEB)
-                    }) {
-                        Text(a.t("Назад", "Back"))
-                    }
+                    Text(
+                        sorted.size.toString(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
                 }
                 CatalogSearch(a, query) { query = it }
                 FlowRow(
@@ -259,7 +269,11 @@ internal fun AppLibrary(a: LauncherActivity) {
                     headlineContent = {
                         Text(app.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
-                    modifier = Modifier.clickable { a.launchApp(app) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).combinedClickable(
+                        onLongClick = { editing = app },
+                        onClick = { a.launchApp(app) }
+                    ),
                     leadingContent = { InstalledAppIcon(a, app, 48.dp) },
                     supportingContent = if (label != null) {
                         { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -273,6 +287,7 @@ internal fun AppLibrary(a: LauncherActivity) {
                     a,
                     app,
                     label,
+                    onLongClick = { editing = app },
                     actions = { AppActions(a, app) { editing = app } }
                 )
             }
@@ -394,42 +409,49 @@ internal fun InstalledAppIcon(a: LauncherActivity, app: AppLink, size: Dp) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LauncherAppCard(
     a: LauncherActivity,
     app: AppLink,
     detail: String? = null,
+    onLongClick: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clickable { a.launchApp(app) }
-                .padding(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            InstalledAppIcon(a, app, 56.dp)
-            Text(
-                app.label,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall
-            )
-            detail?.let {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Box {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onLongClick = onLongClick) { a.launchApp(app) }
+                    .padding(start = 8.dp, top = 16.dp, end = 8.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                InstalledAppIcon(a, app, 56.dp)
                 Text(
-                    it,
-                    maxLines = 1,
+                    app.label,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleSmall
                 )
+                detail?.let {
+                    Text(
+                        it,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
-        }
-        if (actions != null) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                actions()
+            if (actions != null) {
+                Box(Modifier.align(Alignment.TopEnd)) { actions() }
             }
         }
     }
@@ -437,9 +459,13 @@ internal fun LauncherAppCard(
 
 @Composable
 private fun AppActions(a: LauncherActivity, app: AppLink, open: () -> Unit) {
-    val description = a.t("Действия для ${app.label}", "Actions for ${app.label}")
-    TextButton(onClick = open, modifier = Modifier.semantics { contentDescription = description }) {
-        Text(a.t("Действия", "Actions"))
+    IconButton(onClick = open) {
+        Icon(
+            painterResource(R.drawable.ic_panel_more),
+            a.t("Действия для ${app.label}", "Actions for ${app.label}"),
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -456,8 +482,13 @@ private fun AppOptions(
     onRatio: (Int) -> Unit
 ) {
     var newFolder by remember(app.id) { mutableStateOf(folderName) }
+    // Closing by tapping outside keeps the typed folder, as the Done button does.
+    val finish = {
+        if (newFolder.trim() != folderName) onFolder(newFolder.trim())
+        onClose()
+    }
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = finish,
         title = { Text(app.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(
@@ -465,7 +496,7 @@ private fun AppOptions(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Toggle(a.t("В избранном", "Favorite"), app.id in a.favorites) { a.star(app) }
-                Toggle(a.t("Скрыть из каталога", "Hide from catalog"), hidden, onHidden)
+                Toggle(a.t("Скрыть из каталога", "Hide from catalog"), hidden, onChange = onHidden)
                 OutlinedTextField(
                     value = newFolder,
                     onValueChange = { newFolder = it.take(40) },
@@ -495,12 +526,13 @@ private fun AppOptions(
             }
         },
         confirmButton = {
+            TextButton(onClick = finish) { Text(a.t("Готово", "Done")) }
+        },
+        dismissButton = {
             TextButton(onClick = {
-                onFolder(newFolder.trim())
-                onClose()
-            }) {
-                Text(a.t("Готово", "Done"))
-            }
+                finish()
+                a.launchApp(app)
+            }) { Text(a.t("Открыть", "Open")) }
         }
     )
 }

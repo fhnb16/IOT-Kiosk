@@ -54,7 +54,7 @@ const words = {
 const el = id => document.getElementById(id);
 Object.assign(words, {
   previewPage: ["Снимок страницы", "Page snapshot"], hidePreview: ["Скрыть снимок", "Hide snapshot"],
-  preview_unavailable: ["Откройте веб-страницу на панели и дождитесь её загрузки.", "Open the web page on the panel and let it finish loading."],
+  preview_unavailable: ["Разбудите панель, откройте веб-страницу и дождитесь её загрузки.", "Wake the panel, open the web page and let it finish loading."],
   preview_rate: ["Следующий снимок доступен через две секунды.", "Wait two seconds before requesting another snapshot."],
   blackScreen: ["Затемнить экран", "Dim to black"], mediaVolume: ["Громкость медиа", "Media volume"],
   applyVolume: ["Установить громкость", "Set volume"], invalid_level: ["Уровень громкости недоступен", "Volume level unavailable"],

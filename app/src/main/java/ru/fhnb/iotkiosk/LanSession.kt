@@ -158,7 +158,9 @@ internal class LanSession(private val context: Context, private val controller: 
         fun respond(status: String, data: ByteArray, type: String = "application/json") {
             val head = buildString {
                 append("HTTP/1.1 $status\r\n")
-                append("Content-Type: $type; charset=utf-8\r\n")
+                append("Content-Type: $type")
+                if (!type.startsWith("image/")) append("; charset=utf-8")
+                append("\r\n")
                 append("Content-Length: ${data.size}\r\n")
                 append("Cache-Control: no-store\r\n")
                 append("X-Content-Type-Options: nosniff\r\n")

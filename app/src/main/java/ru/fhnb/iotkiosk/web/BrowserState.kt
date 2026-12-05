@@ -2,6 +2,9 @@ package ru.fhnb.iotkiosk.web
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -9,15 +12,21 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextClock
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import java.util.Locale
 import org.json.JSONObject
+import ru.fhnb.iotkiosk.features.dp
+import ru.fhnb.iotkiosk.features.words
+import ru.fhnb.iotkiosk.savedPanelColors
 
 internal class BrowserState(
     private val activity: Activity,
@@ -27,13 +36,32 @@ internal class BrowserState(
     private val sampleSensors: () -> Unit
 ) {
     val view = FrameLayout(activity).apply { keepScreenOn = true }
+    private val palette = activity.savedPanelColors()
+
+    /** Thin top bar: the page keeps its space while the user sees that it is loading. */
+    private val progress = ProgressBar(
+        ContextThemeWrapper(activity, android.R.style.Theme_Material),
+        null,
+        0,
+        android.R.style.Widget_Material_ProgressBar_Horizontal
+    ).apply {
+        isIndeterminate = true
+        indeterminateTintList = ColorStateList.valueOf(palette.primary.toArgb())
+        visibility = View.GONE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     val handler = Handler(Looper.getMainLooper())
+
+    init {
+        view.addView(progress, FrameLayout.LayoutParams(-1, activity.dp(4), Gravity.TOP))
+    }
     private val origins = OriginPolicy()
     private val delays = longArrayOf(1_000, 2_000, 5_000, 15_000, 60_000)
     private var retryIndex = 0
     private var pendingWork: Runnable? = null
     private var failed = false
     private var loading = false
+    private var painted = false
     private var overlay: View? = null
     private val lastDomEvent = mutableMapOf<String, Long>()
     private var lastLoginOrigin: String? = null
@@ -111,11 +139,25 @@ internal class BrowserState(
         currentUrl = url
         failed = false
         loading = true
+        painted = false
         retryOnNetwork = false
         show()
         schedule(30_000) {
-            if (loading) error("Load timed out")
+            // Single-page apps such as Yandex Home keep fetching after the first paint, so the
+            // finish event may never arrive. A page the user can already see is not an error.
+            if (loading && painted) {
+                loading = false
+                retryIndex = 0
+                show()
+            } else if (loading) {
+                error("Load timed out")
+            }
         }
+    }
+
+    /** The engine has drawn the document's first content. */
+    fun painted() {
+        if (!released && loading && !failed) painted = true
     }
 
     fun committed(url: String) {
@@ -143,7 +185,8 @@ internal class BrowserState(
         cancelWork()
         stop()
         onEvent(reason)
-        show(reason)
+        val retrying = recoverable && pageRetry && (retryIndex < delays.size || retryOnNetwork)
+        show(reason, retrying && currentUrl != null)
         val url = currentUrl ?: return
         if (recoverable && pageRetry && retryIndex < delays.size) {
             val delay = if (crashed && retryIndex == 0) 0 else delays[retryIndex]
@@ -247,40 +290,143 @@ internal class BrowserState(
         pendingWork = null
     }
 
-    private fun show(reason: String? = null) {
+    private fun show(reason: String? = null, retrying: Boolean = false) {
+        progress.visibility = if (loading && reason == null) View.VISIBLE else View.GONE
+        progress.bringToFront()
         overlay?.let(view::removeView)
         overlay = null
         if (reason == null) return
+        val (title, explanation) = describe(reason)
         val panel = LinearLayout(activity).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff17191e.toInt())
+            setBackgroundColor(palette.background.toArgb())
+            val pad = activity.dp(32)
+            setPadding(pad, pad, pad, pad)
+            // The page below must not receive taps through the error screen.
+            isClickable = true
             addView(
                 TextClock(activity).apply {
-                    textSize = 32f
-                    setTextColor(-1)
+                    gravity = Gravity.CENTER
+                    textSize = 56f
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                    setTextColor(palette.onSurface.toArgb())
                 }
             )
-            addView(
-                TextView(activity).apply {
-                    text = reason
-                    setTextColor(-1)
-                }
-            )
+            addView(text(title, 20f, palette.onSurface.toArgb(), top = 24, bold = true))
+            addView(text(explanation, 15f, palette.onSurfaceVariant.toArgb(), top = 8))
+            if (retrying) {
+                addView(
+                    text(
+                        activity.words(
+                            "Панель повторит попытку автоматически",
+                            "The panel will retry automatically"
+                        ),
+                        13f,
+                        palette.primary.toArgb(),
+                        top = 12
+                    )
+                )
+            }
             addView(
                 Button(activity).apply {
-                    text = if (Locale.getDefault().language == "ru") "Обновить" else "Reload"
+                    text = activity.words("Обновить", "Reload")
+                    isAllCaps = false
+                    textSize = 16f
+                    setTextColor(palette.onPrimary.toArgb())
+                    background = GradientDrawable().apply {
+                        setColor(palette.primary.toArgb())
+                        cornerRadius = activity.dp(24).toFloat()
+                    }
+                    stateListAnimator = null
+                    minHeight = activity.dp(48)
+                    minimumHeight = activity.dp(48)
+                    val horizontal = activity.dp(28)
+                    setPadding(horizontal, 0, horizontal, 0)
                     setOnClickListener {
                         currentUrl?.let {
                             requested(it)
                             retry(it)
                         }
                     }
-                }
+                },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = activity.dp(28) }
             )
+            addView(text(reason, 12f, palette.outline.toArgb(), top = 16))
         }
         view.addView(panel, FrameLayout.LayoutParams(-1, -1))
         overlay = panel
+    }
+
+    private fun text(value: String, size: Float, color: Int, top: Int, bold: Boolean = false) =
+        TextView(activity).apply {
+            text = value
+            textSize = size
+            gravity = Gravity.CENTER
+            setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                topMargin = activity.dp(top)
+            }
+        }
+
+    /** Short, actionable wording for the owner instead of the engine's diagnostic reason. */
+    private fun describe(reason: String): Pair<String, String> = when {
+        !online && observingNetwork -> activity.words(
+            "Нет подключения к сети",
+            "No network connection"
+        ) to activity.words(
+            "Проверьте Wi-Fi. Страницу можно обновить, когда сеть появится.",
+            "Check Wi-Fi. Reload the page once the network is back."
+        )
+
+        reason == "Load timed out" -> activity.words(
+            "Страница отвечает слишком долго",
+            "The page is taking too long"
+        ) to activity.words(
+            "Сервер или сеть работают медленно. Попробуйте обновить страницу.",
+            "The server or network is slow. Try reloading the page."
+        )
+
+        reason.startsWith("HTTP ") -> activity.words(
+            "Сервер временно недоступен",
+            "The server is temporarily unavailable"
+        ) to activity.words(
+            "Сайт вернул ошибку. Обычно это проходит через несколько минут.",
+            "The site returned an error. It usually clears up within minutes."
+        )
+
+        reason.startsWith("TLS") -> activity.words(
+            "Небезопасное соединение",
+            "Insecure connection"
+        ) to activity.words(
+            "Сертификат сайта отклонён. Проверьте дату и время на панели.",
+            "The site certificate was rejected. Check the panel date and time."
+        )
+
+        reason == "Renderer stopped" -> activity.words(
+            "Страница остановилась",
+            "The page stopped"
+        ) to activity.words(
+            "Процесс отображения был завершён системой. Обновите страницу.",
+            "The system stopped the page renderer. Reload the page."
+        )
+
+        reason == "Navigation blocked" || reason.startsWith("Origin removed") -> activity.words(
+            "Адрес не разрешён",
+            "Address not allowed"
+        ) to activity.words(
+            "Добавьте сайт в закладки или сделайте его стартовым в настройках.",
+            "Add the site to bookmarks or set it as the start page in settings."
+        )
+
+        else -> activity.words(
+            "Не удалось открыть страницу",
+            "Couldn't open the page"
+        ) to activity.words(
+            "Проверьте подключение к сети и обновите страницу.",
+            "Check the network connection and reload the page."
+        )
     }
 
     private companion object {

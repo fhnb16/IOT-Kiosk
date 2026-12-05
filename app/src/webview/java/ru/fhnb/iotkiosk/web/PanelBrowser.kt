@@ -310,6 +310,7 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         override fun onPageCommitVisible(view: WebView, url: String) {
             if (view !== web || !state.allowed(url)) return
             state.committed(url)
+            state.painted()
             if (bridgeRegistered && documentScript == null) {
                 browserFallbackScript(view, url)
             }
