@@ -151,8 +151,8 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         sendDomCommand(state.visibilityForPage())
     }
 
-    fun pause() {
-        if (!state.setVisibility(false)) return
+    fun pause(keepFrame: Boolean = false) {
+        if (!state.setVisibility(false, keepFrame = keepFrame)) return
         web?.let(::registerDocumentScript)
         sendDomCommand(state.visibilityForPage())
         exitFullscreen()

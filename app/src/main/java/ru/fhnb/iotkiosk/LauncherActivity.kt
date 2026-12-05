@@ -58,6 +58,9 @@ class LauncherActivity : ComponentActivity() {
     internal var page by mutableStateOf(Page.WEB)
     internal var settingsSection by mutableStateOf("")
     internal var drawer by mutableStateOf(false)
+
+    /** Set right before [drawer] closes when the next screen must not see it animate out. */
+    internal var drawerSnap by mutableStateOf(false)
     internal var prompt by mutableStateOf("")
     internal var pinError by mutableStateOf("")
     internal var notice by mutableStateOf<PanelNotice?>(null)
@@ -81,6 +84,7 @@ class LauncherActivity : ComponentActivity() {
         private set
     internal var browserGeneration by androidx.compose.runtime.mutableIntStateOf(0)
     private var resumeUrl: String? = null
+    private var stopped = true
     private val lowMemory by lazy {
         val manager = getSystemService(ActivityManager::class.java)
         val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
@@ -326,7 +330,10 @@ class LauncherActivity : ComponentActivity() {
     private fun syncEngine() {
         val interval = display.sensorInterval
         when {
-            !active || mode == "SAFEMODE" -> engine?.pause()
+            mode == "SAFEMODE" -> engine?.pause()
+
+            // Paused but still visible under a translucent window: keep the page's frame.
+            !active -> engine?.pause(keepFrame = !stopped && !cover && page == Page.WEB)
 
             interval != null && dom.hasEnabledBindings() && !needsManualLoad ->
                 browser().resume(interval)
@@ -789,6 +796,15 @@ class LauncherActivity : ComponentActivity() {
         display.pause()
         syncEngine()
         super.onPause()
+    }
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+    }
+    override fun onStop() {
+        stopped = true
+        syncEngine()
+        super.onStop()
     }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

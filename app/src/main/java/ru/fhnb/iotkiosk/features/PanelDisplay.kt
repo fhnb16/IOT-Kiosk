@@ -301,11 +301,20 @@ class PanelDisplay(
         editor.Content(section)
     }
 
-    fun assistant() {
-        if (!activity.restrictedPanel) {
-            activity.startActivity(
-                AssistantActivity.intentFrom(activity)
-            )
+    /** [settleMs] lets a closing overlay (the drawer) leave the screen before the snapshot. */
+    fun assistant(settleMs: Long = 0) {
+        if (activity.restrictedPanel) return
+        if (prefs.getString("assistMode", "modal") != "modal") {
+            activity.startActivity(AssistantActivity.intentFrom(activity))
+            return
+        }
+        AssistantBackdrop.capture(activity, settleMs) {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                activity.startActivity(AssistantActivity.intentFrom(activity))
+                // The sheet animates itself; the system fade would flash the page first.
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(0, 0)
+            }
         }
     }
 

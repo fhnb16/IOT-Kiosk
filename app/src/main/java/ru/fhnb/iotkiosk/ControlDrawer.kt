@@ -3,6 +3,7 @@ package ru.fhnb.iotkiosk
 import android.media.AudioManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -118,7 +120,13 @@ internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: 
         val width = minOf(360.dp, maxWidth - 36.dp)
         val title = a.t("Управление", "Controls")
         val close = a.t("Закрыть", "Close")
-        AnimatedVisibility(a.drawer, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+        LaunchedEffect(a.drawer) { if (a.drawer) a.drawerSnap = false }
+        val snap = a.drawerSnap
+        AnimatedVisibility(
+            a.drawer,
+            enter = fadeIn(tween(160)),
+            exit = if (snap) ExitTransition.None else fadeOut(tween(140))
+        ) {
             Box(
                 Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = .46f))
@@ -132,7 +140,7 @@ internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: 
             a.drawer,
             Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally(tween(220)) { it },
-            exit = slideOutHorizontally(tween(180)) { it }
+            exit = if (snap) ExitTransition.None else slideOutHorizontally(tween(180)) { it }
         ) {
             Surface(
                 Modifier.width(width).fillMaxHeight().semantics { paneTitle = title },
@@ -253,8 +261,10 @@ internal fun DestinationRow(icon: Int, title: String, summary: String, onClick: 
         )
         add(
             Triple(R.drawable.ic_panel_assistant, a.t("Ассистент", "Assistant")) {
+                // The assistant blurs a snapshot of the screen, so the drawer leaves at once.
+                a.drawerSnap = true
                 a.drawer = false
-                a.display.assistant()
+                a.display.assistant(settleMs = 120)
             }
         )
         add(

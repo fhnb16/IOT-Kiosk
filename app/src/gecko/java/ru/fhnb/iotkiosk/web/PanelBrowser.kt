@@ -160,10 +160,14 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
         sendDomCommand(state.visibilityForPage())
     }
 
-    fun pause() {
-        if (!state.setVisibility(false)) return
+    fun pause(keepFrame: Boolean = false) {
+        if (!state.setVisibility(false, keepFrame = keepFrame)) {
+            if (!keepFrame) session?.setActive(false)
+            return
+        }
         sendDomCommand(state.visibilityForPage())
-        session?.setActive(false)
+        // An inactive session stops compositing, so keep it while its frame stays visible.
+        if (!keepFrame) session?.setActive(false)
     }
 
     fun release() {

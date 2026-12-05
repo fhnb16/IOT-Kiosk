@@ -212,12 +212,31 @@ internal class BrowserState(
         }
     }
 
-    fun setVisibility(active: Boolean, saverIntervalSec: Int? = null): Boolean {
+    private var keepFrame = false
+
+    /**
+     * [keepFrame] pauses the page but leaves its last frame on screen: a translucent window such
+     * as the assistant sheet covers it, and hiding the view showed an empty background behind it.
+     */
+    fun setVisibility(
+        active: Boolean,
+        saverIntervalSec: Int? = null,
+        keepFrame: Boolean = false
+    ): Boolean {
         val interval = if (active) saverIntervalSec?.coerceIn(10, 300) else null
-        if (this.active == active && this.saverIntervalSec == interval) return false
+        val frame = !active && keepFrame
+        if (this.active == active && this.saverIntervalSec == interval) {
+            if (!active && this.keepFrame != frame) {
+                this.keepFrame = frame
+                view.visibility = if (frame) View.VISIBLE else View.INVISIBLE
+            }
+            return false
+        }
         this.active = active
         this.saverIntervalSec = interval
-        view.visibility = if (active && interval == null) View.VISIBLE else View.INVISIBLE
+        this.keepFrame = frame
+        val shown = (active && interval == null) || frame
+        view.visibility = if (shown) View.VISIBLE else View.INVISIBLE
         handler.removeCallbacks(sample)
         if (interval != null) handler.postDelayed(sample, interval * 1000L)
         return true
