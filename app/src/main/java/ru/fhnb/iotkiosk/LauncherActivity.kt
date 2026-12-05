@@ -243,7 +243,7 @@ class LauncherActivity : ComponentActivity() {
         return PanelBrowser(this, ::webEvent).also {
             engine = it
             it.setAllowedOrigins((options.shortcuts + options.url).map(::origin).toSet())
-            it.setAppearance(options.userAgent, options.zoom)
+            it.setAppearance(options.userAgent, options.zoom, options.pageScale)
             it.configureDom(dom.config)
             it.load(resumeUrl ?: options.url)
             resumeUrl = null
@@ -359,14 +359,17 @@ class LauncherActivity : ComponentActivity() {
             if (old.shortcuts != new.shortcuts || old.url != new.url) {
                 setAllowedOrigins((new.shortcuts + new.url).map(::origin).toSet())
             }
-            if (new.zoom != old.zoom ||
+            if (new.zoom != old.zoom || new.pageScale != old.pageScale ||
                 new.userAgent != old.userAgent
             ) {
-                setAppearance(new.userAgent, new.zoom)
+                setAppearance(new.userAgent, new.zoom, new.pageScale)
             }
+            // Sites pick their layout from the User-Agent when the page loads, and WebView
+            // switches the viewport mode only for a new page; a scale change otherwise applies live.
+            val viewportMode = (old.pageScale == 100) != (new.pageScale == 100)
             if (old.url != new.url) {
                 load(new.url)
-            } else if (old.userAgent != new.userAgent) {
+            } else if (old.userAgent != new.userAgent || viewportMode) {
                 reload()
             }
         }

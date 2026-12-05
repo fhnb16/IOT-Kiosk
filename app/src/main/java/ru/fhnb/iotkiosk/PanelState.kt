@@ -64,10 +64,11 @@ internal data class Options(
     val uaMode: String = "android",
     val customUa: String = "",
     val accentMode: String = "panel",
-    val accentColor: String = "#319477"
+    val accentColor: String = "#319477",
+    val pageScale: Int = 100
 ) {
     val userAgent get() = when (uaMode) {
-        "desktop" -> "desktop"
+        "desktop", "tablet" -> uaMode
         "custom" -> customUa
         else -> null
     }
@@ -80,7 +81,7 @@ internal data class Options(
                     JSONObject().apply {
                         shortcutTitles.forEach { (address, title) -> put(address, title) }
                     }
-                ).put("ua", uaMode).put("customUa", customUa)
+                ).put("ua", uaMode).put("customUa", customUa).put("pageScale", pageScale)
         )
         .put("screen", JSONObject().put("brightness", brightness).put("orientation", orientation))
         .put("gestures", JSONObject().put("enabled", gestures).put("immersive", immersive))
@@ -122,14 +123,14 @@ internal data class Options(
                 screen.optString("orientation", "auto").also {
                     require(it in listOf("auto", "portrait", "landscape"))
                 },
-                kiosk.optInt("textZoom", 100).coerceIn(50, 200),
+                kiosk.optInt("textZoom", 100).coerceIn(TEXT_ZOOM),
                 (style.optDouble("fontScale", 1.0) * 100).roundToInt().coerceIn(80, 160),
                 screen.optInt("brightness", 70).coerceIn(1, 100),
                 shortcuts,
                 shortcutTitles,
                 nav.optBoolean("enabled", true), nav.optBoolean("immersive", true),
                 kiosk.optString("ua", "android").also {
-                    require(it in listOf("android", "desktop", "custom"))
+                    require(it in listOf("android", "tablet", "desktop", "custom"))
                 },
                 kiosk.optString("customUa", "").also {
                     require(it.length <= 512 && it.all { c -> c.code in 32..126 })
@@ -140,9 +141,16 @@ internal data class Options(
                 },
                 style.optString("accentColor", "#319477").also {
                     require(it.matches(Regex("#[0-9a-fA-F]{6}"))) { "accentColor" }
-                }
+                },
+                kiosk.optInt("pageScale", 100).coerceIn(PAGE_SCALE)
             )
         }
+
+        /** Text size of the page, percent. */
+        val TEXT_ZOOM = 30..200
+
+        /** Layout scale of the page, percent: below 100 the page lays out wider and smaller. */
+        val PAGE_SCALE = 30..100
         fun read(prefs: SharedPreferences) = runCatching {
             parse(JSONObject(prefs.getString("config", "{}")!!))
         }.getOrDefault(Options())

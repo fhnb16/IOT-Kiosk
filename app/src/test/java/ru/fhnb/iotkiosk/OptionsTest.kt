@@ -67,6 +67,27 @@ class OptionsTest {
     }
 
     @Test
+    fun pageScaleAndSiteVersionRoundTripAndClamp() {
+        val saved = Options(zoom = 30, pageScale = 55, uaMode = "tablet")
+        val parsed = Options.parse(JSONObject(saved.json().toString()))
+        assertEquals(saved, parsed)
+        assertEquals("tablet", parsed.userAgent)
+
+        val legacy = Options().json()
+        legacy.getJSONObject("kiosk").remove("pageScale")
+        assertEquals(100, Options.parse(legacy).pageScale)
+
+        val extreme = Options().json()
+        extreme.getJSONObject("kiosk").put("pageScale", 5).put("textZoom", 10)
+        assertEquals(30, Options.parse(extreme).pageScale)
+        assertEquals(30, Options.parse(extreme).zoom)
+
+        val unknown = Options().json()
+        unknown.getJSONObject("kiosk").put("ua", "watch")
+        assertThrows(IllegalArgumentException::class.java) { Options.parse(unknown) }
+    }
+
+    @Test
     fun originPreservesPortAndRejectsCredentialBearingUrl() {
         assertEquals("https://a.example", origin("HTTPS://A.EXAMPLE:443/path?q=1"))
         assertEquals("https://a.example:8443", origin("https://a.example:8443/path"))

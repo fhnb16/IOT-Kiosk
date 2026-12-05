@@ -134,9 +134,10 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             !state.isLoginPage(state.currentUrl)
     }
 
-    fun setAppearance(userAgent: String?, textZoom: Int) {
+    fun setAppearance(userAgent: String?, textZoom: Int, pageScale: Int = 100) {
         ua = userAgent
-        zoom = textZoom.coerceIn(50, 200)
+        zoom = textZoom.coerceIn(30, 200)
+        state.pageScale = pageScale
         session?.let(::applyIdentity)
         sendDomCommand(domConfiguration())
     }
@@ -151,7 +152,18 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
             } else {
                 GeckoSessionSettings.USER_AGENT_MODE_MOBILE
             }
-        current.settings.userAgentOverride = ua?.takeUnless { it == "desktop" }
+        current.settings.userAgentOverride = when (ua) {
+            "desktop" -> null
+
+            // Firefox on Android tablets names itself "Tablet" instead of "Mobile".
+            "tablet" -> org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION
+                .substringBefore('.').let { major ->
+                    "Mozilla/5.0 (Android ${android.os.Build.VERSION.RELEASE}; Tablet; " +
+                        "rv:$major.0) Gecko/$major.0 Firefox/$major.0"
+                }
+
+            else -> ua
+        }
     }
 
     fun resume(saverIntervalSec: Int? = null) {

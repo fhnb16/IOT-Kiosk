@@ -517,24 +517,63 @@ internal fun engineName() = if (BuildConfig.FLAVOR == "gecko") "GeckoView" else 
     }
     SettingsGroup(a.t("Отображение", "Display")) {
         SliderSetting(
+            a.t("Масштаб страницы", "Page scale"),
+            o.pageScale,
+            Options.PAGE_SCALE,
+            step = 5,
+            format = { "$it %" }
+        ) { a.applyOptions(a.options.copy(pageScale = it)) }
+        Hint(
+            a.t(
+                "Меньше — на экран помещается больше: страница раскладывается шире и рисуется мельче.",
+                "Lower fits more on screen: the page lays out wider and is drawn smaller."
+            )
+        )
+        SliderSetting(
             a.t("Размер текста страницы", "Page text size"),
             o.zoom,
-            50..200,
+            Options.TEXT_ZOOM,
             step = 5,
             format = { "$it %" }
         ) { a.applyOptions(a.options.copy(zoom = it)) }
+    }
+    SettingsGroup(a.t("Версия сайта", "Site version")) {
         ChipChoice(
-            "User-Agent",
+            a.t("Браузер представляется как", "The browser identifies as"),
             listOf(
-                "android" to "Android",
+                "android" to a.t("Телефон", "Phone"),
+                "tablet" to a.t("Планшет", "Tablet"),
                 "desktop" to a.t("Компьютер", "Desktop"),
-                "custom" to a.t("Свой", "Custom")
+                "custom" to a.t("Свой User-Agent", "Custom User-Agent")
             ),
             identity
         ) {
             identity = it
             if (it != "custom") a.applyOptions(a.options.copy(uaMode = it))
         }
+        Hint(
+            when (identity) {
+                "tablet" -> a.t(
+                    "Сайты получают планшетную вёрстку, если она у них есть.",
+                    "Sites serve their tablet layout when they have one."
+                )
+
+                "desktop" -> a.t(
+                    "Полная версия сайта, как на компьютере. Обычно требует меньшего масштаба.",
+                    "The full desktop site. Usually needs a lower page scale."
+                )
+
+                "custom" -> a.t(
+                    "Строка отправляется сайтам как есть.",
+                    "The string is sent to sites as is."
+                )
+
+                else -> a.t(
+                    "Мобильная версия, как в браузере телефона.",
+                    "The mobile site, as in a phone browser."
+                )
+            } + " " + a.t("Страница перезагрузится.", "The page reloads.")
+        )
         if (identity == "custom") {
             val valid = ua.isNotBlank() && ua.all { it.code in 32..126 }
             OutlinedTextField(

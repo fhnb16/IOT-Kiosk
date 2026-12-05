@@ -131,10 +131,17 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
     fun customStylesAvailable(): Boolean = reply != null && customCss &&
         state.allowed(state.currentUrl) && !state.isLoginPage(state.currentUrl)
 
-    fun setAppearance(userAgent: String?, textZoom: Int) {
+    fun setAppearance(userAgent: String?, textZoom: Int, pageScale: Int = 100) {
         ua = userAgent
-        zoom = textZoom.coerceIn(50, 200)
+        zoom = textZoom.coerceIn(30, 200)
+        val scaleChanged = state.pageScale != pageScale.coerceIn(30, 100)
+        state.pageScale = pageScale
         web?.let(::applyAppearance)
+        if (scaleChanged) {
+            // The document-start script carries the configuration for the next page as well.
+            web?.let(::registerDocumentScript)
+            sendDomCommand(state.configForPage())
+        }
     }
 
     fun engineVersion(): String =
@@ -213,14 +220,20 @@ class PanelBrowser(private val activity: Activity, private val onEvent: (String)
 
     private fun applyAppearance(browser: WebView) {
         val desktop = ua == "desktop"
-        browser.settings.userAgentString = if (desktop) {
-            WebSettings.getDefaultUserAgent(activity)
+        val system = WebSettings.getDefaultUserAgent(activity)
+        browser.settings.userAgentString = when (ua) {
+            "desktop" -> system
                 .replace(Regex("\\([^)]*Android[^)]*\\)"), "(X11; Linux x86_64)")
                 .replace(" Mobile ", " ").replace("Version/4.0 ", "")
-        } else {
-            ua
+
+            // Chrome on Android tablets sends the same string without "Mobile".
+            "tablet" -> system.replace(" Mobile ", " ").replace("Version/4.0 ", "")
+
+            else -> ua
         }
-        browser.settings.useWideViewPort = desktop
+        // WebView ignores the page viewport unless wide viewports are on; the page script
+        // relies on it to lay the page out wider when the page scale is below 100 %.
+        browser.settings.useWideViewPort = desktop || state.pageScale != 100
         browser.settings.loadWithOverviewMode = desktop
         browser.settings.textZoom = zoom
     }

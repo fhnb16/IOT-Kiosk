@@ -15,7 +15,9 @@ const words = {
   reload: ["Перезагрузить страницу", "Reload page"], saver: ["Включить заставку", "Show screensaver"], wake: ["Разбудить экран", "Wake screen"],
   done: ["Команда выполнена", "Command completed"], remove: ["Удалить", "Remove"], standby: ["Заставка после простоя, мин", "Screensaver idle time, min"],
   url: ["Стартовый HTTPS-адрес", "Start HTTPS address"], tabs: ["Вкладки, по одному HTTPS-адресу в строке", "Tabs, one HTTPS address per line"],
-  zoom: ["Масштаб страницы, %", "Page zoom, %"], brightness: ["Яркость, %", "Brightness, %"], orient: ["Ориентация", "Orientation"],
+  zoom: ["Размер текста страницы, %", "Page text size, %"], pageScale: ["Масштаб страницы, %", "Page scale, %"],
+  siteVersion: ["Версия сайта", "Site version"], uaPhone: ["Телефон", "Phone"], uaTablet: ["Планшет", "Tablet"],
+  uaDesktop: ["Компьютер", "Desktop"], uaCustom: ["Свой User-Agent", "Custom User-Agent"], brightness: ["Яркость, %", "Brightness, %"], orient: ["Ориентация", "Orientation"],
   scale: ["Масштаб шрифта, %", "Font scale, %"], lang: ["Язык", "Language"], theme: ["Тема", "Theme"],
   dark: ["Тёмная", "Dark"], light: ["Светлая", "Light"], system: ["Системная", "System"], amoled: ["AMOLED", "AMOLED"],
   accent: ["Акцентный цвет", "Accent color"], panel: ["Мятный", "Mint"],
@@ -173,7 +175,11 @@ function renderFields() {
   const web = el("kioskFields");
   field(web, kiosk, "url", "url", {kind:"url", wide:true, required:true});
   field(web, kiosk, "tabs", "tabs", {kind:"lines", wide:true, max:33000});
-  number(web, kiosk, "textZoom", "zoom", 50, 200, 100);
+  number(web, kiosk, "pageScale", "pageScale", 30, 100, 100, 5);
+  number(web, kiosk, "textZoom", "zoom", 30, 200, 100);
+  const agents = [["android","uaPhone"],["tablet","uaTablet"],["desktop","uaDesktop"]];
+  if (kiosk.ua === "custom" || kiosk.customUa) agents.push(["custom","uaCustom"]);
+  select(web, kiosk, "ua", "siteVersion", agents, "android");
   checkbox(web, gestures, "immersive", "immersive", true);
 
   const mainScreen = el("screenFields");

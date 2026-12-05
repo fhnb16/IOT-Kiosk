@@ -263,7 +263,7 @@
             stat.push({id: rule.id, count, stale: count === 0});
         }
 
-        const zoom = Math.max(50, Math.min(200, Number(config.zoom) || 100));
+        const zoom = Math.max(30, Math.min(200, Number(config.zoom) || 100));
         if (zoom !== 100) sheet.push("html{zoom:" + zoom / 100 + "}");
         if (config.dark) sheet.push("html{color-scheme:dark}");
         if (config.showHidden) sheet.splice(0, sheet.length, ...sheet.map(css =>
@@ -625,6 +625,80 @@
         return true;
     }
 
+    // Page scale below 100 % lays the page out as if the screen were wider and draws it smaller.
+    // "width=device-width" with a smaller initial-scale extends the layout width to fill the
+    // screen, so full-height layouts keep filling it. The page's own viewport is kept aside and
+    // restored when the scale returns to 100 %.
+    const viewportOriginal = "data-iot-kiosk-viewport";
+    let viewportContent = "";
+    let viewportObserver = null;
+
+    function viewportMetas() {
+        return Array.from(document.getElementsByTagName("meta"))
+            .filter(meta => (meta.getAttribute("name") || "").toLowerCase() === "viewport");
+    }
+
+    function applyViewport() {
+        const root = document.documentElement;
+        if (!root) return;
+        const scale = Math.max(30, Math.min(100, Number(config.pageScale) || 100)) / 100;
+        const next = scale === 1 ? "" :
+            "width=device-width,initial-scale=" + scale + ",minimum-scale=" + scale +
+            ",maximum-scale=" + scale + ",user-scalable=no";
+        if (!next && !viewportContent) return;
+        viewportContent = next;
+        let own = null;
+        let pageMeta = false;
+        for (const meta of viewportMetas()) {
+            if (meta.getAttribute(marker) === "viewport") {
+                own = meta;
+                continue;
+            }
+            pageMeta = true;
+            if (next) {
+                if (!meta.hasAttribute(viewportOriginal)) {
+                    meta.setAttribute(viewportOriginal, meta.getAttribute("content") || "");
+                }
+                if (meta.getAttribute("content") !== next) meta.setAttribute("content", next);
+            } else if (meta.hasAttribute(viewportOriginal)) {
+                meta.setAttribute("content", meta.getAttribute(viewportOriginal));
+                meta.removeAttribute(viewportOriginal);
+            }
+        }
+        if (next && !pageMeta && !own) {
+            own = document.createElement("meta");
+            own.setAttribute(marker, "viewport");
+            own.setAttribute("name", "viewport");
+            (document.head || root).appendChild(own);
+        }
+        if (own) {
+            if (next) own.setAttribute("content", next);
+            else own.remove();
+        }
+        watchViewport(Boolean(next));
+    }
+
+    function watchViewport(enabled) {
+        if (viewportObserver) viewportObserver.disconnect();
+        viewportObserver = null;
+        if (!enabled || typeof MutationObserver === "undefined") return;
+        // Only the head and the page's viewport tags are observed: cheap on busy pages.
+        viewportObserver = new MutationObserver(records => {
+            const touched = records.some(record => record.type === "attributes" ?
+                record.target.getAttribute("content") !== viewportContent :
+                Array.from(record.addedNodes).some(node => node.nodeName === "HEAD" ||
+                    (node.nodeName === "META" && node.getAttribute(marker) !== "viewport")));
+            if (touched) applyViewport();
+        });
+        viewportObserver.observe(document.documentElement, {childList: true});
+        if (document.head) viewportObserver.observe(document.head, {childList: true});
+        for (const meta of viewportMetas()) {
+            if (meta.getAttribute(marker) !== "viewport") {
+                viewportObserver.observe(meta, {attributes: true, attributeFilter: ["content"]});
+            }
+        }
+    }
+
     function command(data) {
         if (!data || typeof data !== "object") return;
         if (data.type === "sampleSensors") {
@@ -641,6 +715,7 @@
                     unstableClasses: Array.isArray(data.unstableClasses) ? data.unstableClasses : []
                 });
                 setVisibility(data);
+                applyViewport();
                 stylePreview = null;
                 blockedStyle = null;
                 blocked.clear();
@@ -728,6 +803,7 @@
         }
     });
     document.addEventListener("DOMContentLoaded", () => {
+        applyViewport();
         applyRules();
         startObserver();
         updateBindings();

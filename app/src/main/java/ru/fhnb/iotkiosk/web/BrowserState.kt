@@ -66,6 +66,12 @@ internal class BrowserState(
     private val lastDomEvent = mutableMapOf<String, Long>()
     private var lastLoginOrigin: String? = null
     var configuration = JSONObject()
+
+    /** Page layout scale, percent; the page script rewrites the viewport to apply it. */
+    var pageScale = 100
+        set(value) {
+            field = value.coerceIn(30, 100)
+        }
     var currentUrl: String? = null
         private set
     var released = false
@@ -249,6 +255,7 @@ internal class BrowserState(
 
     fun configForPage(includeCustomStyles: Boolean = true): JSONObject {
         val config = JSONObject(configuration.toString()).put("type", "config")
+            .put("pageScale", pageScale)
         val styles = config.remove("customStyles") as? JSONObject
         val exact = origin(currentUrl)
         if (includeCustomStyles && exact != null && !isLoginPage(currentUrl)) {
