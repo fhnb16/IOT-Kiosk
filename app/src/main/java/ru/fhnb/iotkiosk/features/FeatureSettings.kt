@@ -1050,6 +1050,98 @@ internal class FeatureSettings(
         }
     }
 
+    private data class ActivityChoice(
+        val label: String,
+        val className: String,
+        val component: String
+    )
+
+    /** Exported, enabled activities of [pkg] this app may start; the launcher screen first. */
+    private fun exportedActivities(pkg: String): List<ActivityChoice> = runCatching {
+        val system = a.packageManager
+        val launcher = system.getLaunchIntentForPackage(pkg)?.component?.className
+        @Suppress("DEPRECATION")
+        system.getPackageInfo(pkg, android.content.pm.PackageManager.GET_ACTIVITIES)
+            .activities.orEmpty()
+            .filter { it.exported && it.enabled && permitted(it.permission) }
+            .distinctBy { it.name }
+            .sortedWith(compareBy({ it.name != launcher }, { it.name }))
+            .map { info ->
+                val main = if (info.name == launcher) tr(" · главная", " · main") else ""
+                ActivityChoice(
+                    info.loadLabel(system).toString() + main,
+                    info.name,
+                    ComponentName(pkg, info.name).flattenToShortString()
+                )
+            }
+    }.getOrDefault(emptyList())
+
+    /** Searchable list: some apps export hundreds of activities. */
+    @Composable private fun ActivityPicker(
+        choices: List<ActivityChoice>,
+        current: String,
+        dismiss: () -> Unit,
+        pick: (String) -> Unit
+    ) {
+        var query by remember { mutableStateOf("") }
+        val shown = remember(query, choices) {
+            choices.filter {
+                query.isBlank() || it.label.contains(query, true) ||
+                    it.className.contains(query, true)
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(tr("Активити для запуска", "Activity to start")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        query,
+                        { query = it.take(80) },
+                        Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(tr("Поиск", "Search")) }
+                    )
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        Modifier.heightIn(max = 360.dp)
+                    ) {
+                        items(shown.size) { index ->
+                            val choice = shown[index]
+                            ListItem(
+                                headlineContent = { Text(choice.label) },
+                                supportingContent = { Text(choice.className) },
+                                leadingContent = {
+                                    RadioButton(sameComponent(current, choice.component), null)
+                                },
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent
+                                ),
+                                modifier = Modifier.selectable(
+                                    selected = sameComponent(current, choice.component),
+                                    role = Role.RadioButton,
+                                    onClick = { pick(choice.component) }
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = dismiss) { Text(tr("Закрыть", "Close")) } }
+        )
+    }
+
+    private fun permitted(permission: String?) = permission == null ||
+        a.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun startable(target: ComponentName): Boolean = target.packageName != a.packageName &&
+        runCatching {
+            val info = a.packageManager.getActivityInfo(target, 0)
+            info.exported && info.enabled && permitted(info.permission)
+        }.getOrDefault(false)
+
+    private fun sameComponent(first: String, second: String) =
+        ComponentName.unflattenFromString(first) == ComponentName.unflattenFromString(second)
+
     @Composable private fun Assistant() {
         val modes = listOf(
             "modal" to tr("Окно", "Bottom sheet"),
@@ -1068,15 +1160,23 @@ internal class FeatureSettings(
             OptionRow(name, mode == key) { mode = key }
         }
         if (mode == "app") {
+            val target = ComponentName.unflattenFromString(component)
             if (component.isNotBlank()) {
+                val startable = remember(component) { target?.let(::startable) ?: false }
                 val label = remember(component) {
-                    runCatching {
-                        val target = requireNotNull(ComponentName.unflattenFromString(component))
-                        a.packageManager.getActivityInfo(target, 0)
-                            .loadLabel(a.packageManager).toString()
-                    }.getOrDefault(component)
+                    target?.let { assistantTargetLabel(a, it) } ?: component
                 }
-                StatusLine(true, label)
+                StatusLine(
+                    startable,
+                    if (startable) {
+                        label
+                    } else {
+                        tr(
+                            "Активити не найдена или закрыта для запуска: $component",
+                            "The activity is missing or cannot be started: $component"
+                        )
+                    }
+                )
             }
             OutlinedButton(onClick = {
                 picking = !picking
@@ -1101,13 +1201,53 @@ internal class FeatureSettings(
                         }
                         .sortedBy { it.first.lowercase() }
                 }
-                list.forEach { (label, target) ->
+                list.forEach { (label, launcher) ->
                     TextButton(onClick = {
-                        component = target
+                        component = launcher
                         picking = false
                     }) { Text(label) }
                 }
             }
+            // Apps often expose more than their launcher screen: a voice or quick-query activity
+            // fits an assistant better, so every exported activity of the app is offered.
+            val activities = remember(target?.packageName) {
+                target?.packageName?.let { exportedActivities(it) }.orEmpty()
+            }
+            var choosing by remember { mutableStateOf(false) }
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            if (activities.size > 1) {
+                OutlinedButton(onClick = {
+                    // Typing goes to the picker's search, not to the component field behind it.
+                    focus.clearFocus()
+                    choosing = true
+                }) {
+                    Text(
+                        tr(
+                            "Выбрать активити · ${activities.size}",
+                            "Choose activity · ${activities.size}"
+                        )
+                    )
+                }
+            }
+            if (choosing) {
+                ActivityPicker(activities, component, { choosing = false }) {
+                    component = it
+                    choosing = false
+                }
+            }
+            Field(
+                tr("Компонент: пакет/класс", "Component: package/class"),
+                component,
+                { component = it.trim() }
+            )
+            Hint(
+                tr(
+                    "Например com.yandex.searchapp/.AssistantActivity. Активити должна быть " +
+                        "открыта для запуска другими приложениями.",
+                    "For example com.yandex.searchapp/.AssistantActivity. The activity must be " +
+                        "exported to other apps."
+                )
+            )
         } else {
             Field(tr("Адрес ассистента (HTTPS)", "Assistant address (HTTPS)"), url, { url = it })
             if (mode ==
@@ -1131,12 +1271,29 @@ internal class FeatureSettings(
                 number = true
             )
         }
+        Flag(
+            "assistLock",
+            tr("Открывать на экране блокировки", "Open on the lock screen"),
+            true
+        )
+        Hint(
+            tr(
+                "Окно ассистента появится поверх блокировки, а для другого приложения панель " +
+                    "сначала попросит её снять. Страница ассистента при этом доступна без " +
+                    "разблокировки.",
+                "The assistant sheet opens over the lock screen; for another app the panel " +
+                    "asks to unlock first. The assistant page is then reachable without unlocking."
+            )
+        )
         Save {
             val h = height.toIntOrNull()
             val s = seconds.toIntOrNull()
             if (h == null || h !in 30..90 || s == null || s !in 5..600 ||
                 (mode != "app" && !httpsAddress(url)) ||
-                (mode == "app" && ComponentName.unflattenFromString(component) == null)
+                (
+                    mode == "app" &&
+                        ComponentName.unflattenFromString(component)?.let(::startable) != true
+                    )
             ) {
                 invalid()
             } else {

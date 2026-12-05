@@ -1,8 +1,10 @@
 package ru.fhnb.iotkiosk.features
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -84,6 +86,15 @@ import ru.fhnb.iotkiosk.Options
 import ru.fhnb.iotkiosk.PanelTheme
 import ru.fhnb.iotkiosk.web.PanelBrowser
 
+/** "App — screen" for the chosen assistant activity, so two screens of one app differ. */
+internal fun assistantTargetLabel(context: Context, target: ComponentName): String = runCatching {
+    val system = context.packageManager
+    val info = system.getActivityInfo(target, 0)
+    val app = info.applicationInfo.loadLabel(system).toString()
+    val screen = info.loadLabel(system).toString()
+    if (screen == app) "$app — ${target.className.substringAfterLast('.')}" else "$app — $screen"
+}.getOrDefault(target.flattenToShortString())
+
 internal fun assistantHeightPx(available: Int, percent: Int): Int =
     (available.coerceAtLeast(0) * (percent.coerceIn(30, 90) / 100f)).roundToInt()
 
@@ -103,6 +114,7 @@ class AssistantActivity : ComponentActivity() {
     private var backdrop: Bitmap? = null
     private var sheet = false
     private var closing by mutableStateOf(false)
+    private var awaitingUnlock = false
     private val close = Runnable { dismiss() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,20 +125,10 @@ class AssistantActivity : ComponentActivity() {
             return
         }
         val mode = panelPrefs.getString("assistMode", "modal")
+        val overLock = panelPrefs.getBoolean("assistLock", true)
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         if (mode == "app") {
-            val component = panelPrefs.getString(
-                "assistApp",
-                null
-            )?.let(ComponentName::unflattenFromString)
-            if (component == null || component.packageName == packageName ||
-                runCatching { startActivity(Intent.makeMainActivity(component)) }.isFailure
-            ) {
-                notice(
-                    "Выберите приложение ассистента в настройках панели",
-                    "Choose an assistant app in panel settings"
-                )
-            }
-            finish()
+            openApp(unlockFirst = locked && overLock)
             return
         }
         val url = panelPrefs.getString("assistUrl", "https://alice.yandex.ru/").orEmpty()
@@ -136,6 +138,7 @@ class AssistantActivity : ComponentActivity() {
             return
         }
         sheet = mode != "full"
+        if (overLock) showOverLockScreen()
         prepareWindow()
         timeoutSeconds = panelPrefs.getInt("assistTimeout", 60).coerceIn(5, 600)
         val percent = panelPrefs.getInt("assistHeight", 55)
@@ -145,7 +148,8 @@ class AssistantActivity : ComponentActivity() {
         engine.load(url)
         val theme = Options.read(getSharedPreferences("panel", 0))
         setContent {
-            PanelTheme(theme) {
+            // The sheet's window stays transparent: the caller (or the lock screen) shows through.
+            PanelTheme(theme, paintWindow = !sheet) {
                 if (sheet) {
                     Sheet(engine, percent)
                 } else {
@@ -155,6 +159,71 @@ class AssistantActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Starts the chosen activity of another app. Over a locked screen Android would keep it
+     * behind the keyguard, so the panel asks to unlock first and starts it once that succeeds.
+     */
+    private fun openApp(unlockFirst: Boolean) {
+        val component = panelPrefs.getString("assistApp", null)
+            ?.let(ComponentName::unflattenFromString)
+        if (component == null || component.packageName == packageName) {
+            notice(
+                "Выберите приложение ассистента в настройках панели",
+                "Choose an assistant app in panel settings"
+            )
+            finish()
+            return
+        }
+        val start = {
+            awaitingUnlock = false
+            val intent = Intent(Intent.ACTION_MAIN).setComponent(component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { startActivity(intent) }.isFailure) {
+                notice(
+                    "Не удалось открыть выбранную активити ассистента",
+                    "Could not open the selected assistant activity"
+                )
+            }
+            finish()
+        }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!unlockFirst || keyguard == null) {
+            start()
+            return
+        }
+        // The request only works for an activity shown over the keyguard.
+        showOverLockScreen()
+        awaitingUnlock = true
+        keyguard.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = start()
+
+                override fun onDismissCancelled() = stopWaiting()
+
+                override fun onDismissError() = stopWaiting()
+            }
+        )
+    }
+
+    private fun stopWaiting() {
+        awaitingUnlock = false
+        finish()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showOverLockScreen() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
         }
     }
 
@@ -379,7 +448,8 @@ class AssistantActivity : ComponentActivity() {
         super.onStop()
         // A sheet pushed behind another screen (Home, another app, the stock Back handler) is
         // not coming back; keeping its page alive in the background only costs memory.
-        if (!isChangingConfigurations && !isFinishing) finish()
+        // The unlock prompt may cover this activity while it waits for the result.
+        if (!isChangingConfigurations && !isFinishing && !awaitingUnlock) finish()
     }
 
     override fun onDestroy() {

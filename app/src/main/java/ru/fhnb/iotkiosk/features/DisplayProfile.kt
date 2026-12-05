@@ -9,7 +9,7 @@ object DisplayProfile {
     private val flags =
         setOf(
             "night", "idleBlack", "lightWake", "proximityWake", "shift", "hour24",
-            "pill", "drop", "edges", "dropRight", "shiftContent", "brightnessPlan"
+            "pill", "drop", "edges", "dropRight", "shiftContent", "brightnessPlan", "assistLock"
         ) +
             SaverBlock.values().map { it.field("visible") }
     private val ranges =
@@ -43,7 +43,7 @@ object DisplayProfile {
         AppGestures.KEY to 40000,
         "caption" to 100,
         "assistUrl" to 2048,
-        "assistApp" to 260,
+        "assistApp" to 400,
         "assistMode" to 8,
         "start" to 5,
         "end" to 5,

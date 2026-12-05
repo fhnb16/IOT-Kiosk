@@ -105,7 +105,15 @@ internal val day = lightColorScheme(
     onSurfaceVariant = Color(0xff4a554e)
 )
 
-@Composable internal fun PanelTheme(options: Options, content: @Composable () -> Unit) {
+/**
+ * [paintWindow] fills the window with the theme background. Translucent windows such as the
+ * assistant sheet pass false: the fill hid the app underneath and looked like the whole panel.
+ */
+@Composable internal fun PanelTheme(
+    options: Options,
+    paintWindow: Boolean = true,
+    content: @Composable () -> Unit
+) {
     val context = LocalContext.current
     val colorScheme =
         remember(
@@ -119,7 +127,7 @@ internal val day = lightColorScheme(
         }
     val rootView = LocalView.current.rootView
     SideEffect {
-        rootView.setBackgroundColor(colorScheme.background.toArgb())
+        if (paintWindow) rootView.setBackgroundColor(colorScheme.background.toArgb())
     }
     MaterialTheme(
         colorScheme = colorScheme,

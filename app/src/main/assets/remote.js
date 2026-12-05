@@ -43,7 +43,7 @@ const words = {
   label: ["Селектор подписи", "Label selector"], value: ["Селектор значения", "Value selector"], interval: ["Интервал обновления, с", "Refresh interval, s"],
   maximum: ["Лимит карточек", "Item limit"], assistMode: ["Режим", "Mode"], modal: ["Модальное окно", "Modal"], full: ["Полноэкранная страница", "Fullscreen page"],
   app: ["Приложение", "App"], assistApp: ["Компонент приложения", "App component"], assistHeight: ["Высота окна, %", "Modal height, %"],
-  assistTimeout: ["Автозакрытие, с", "Auto-close, s"], source: ["Источник", "Source"], city: ["Город", "City"], latitude: ["Широта", "Latitude"], longitude: ["Долгота", "Longitude"],
+  assistTimeout: ["Автозакрытие, с", "Auto-close, s"], assistLock: ["Открывать на экране блокировки", "Open on the lock screen"], source: ["Источник", "Source"], city: ["Город", "City"], latitude: ["Широта", "Latitude"], longitude: ["Долгота", "Longitude"],
   invalid_profile: ["Проверьте значения полей профиля", "Check the profile fields"], invalid_json: ["Файл не содержит корректный JSON", "The file does not contain valid JSON"],
   invalid_code: ["Код доступа неверен", "Invalid access code"], try_later: ["Слишком много попыток. Повторите позже", "Too many attempts. Try again later"],
   profile_changed: ["Профиль изменился на панели. Экспортируйте правки перед обновлением", "Profile changed on the panel. Export your edits before refreshing"],
@@ -270,9 +270,10 @@ function renderFields() {
   const aux = el("assistantFields");
   select(aux, display, "assistMode", "assistMode", ["modal","full","app"], "modal");
   field(aux, display, "assistUrl", "url", {kind:"url", wide:true});
-  field(aux, display, "assistApp", "assistApp", {max:260, wide:true});
+  field(aux, display, "assistApp", "assistApp", {max:400, wide:true});
   number(aux, display, "assistHeight", "assistHeight", 30, 90, 55);
   number(aux, display, "assistTimeout", "assistTimeout", 5, 600, 60);
+  checkbox(aux, display, "assistLock", "assistLock", true);
 
   const weather = el("weatherFields");
   select(weather, display, "source", "source", [["NONE","—"],["OPEN_METEO","Open-Meteo"],["OPEN_WEATHER","OpenWeather"],["YANDEX","yandexWeather"]], "NONE");
